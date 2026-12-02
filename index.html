@@ -195,6 +195,25 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .qchip{display:inline-block;align-self:flex-start;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
 .qchip.green{background:var(--okbg);color:var(--ok)}.qchip.orange{background:var(--warnbg);color:var(--warn)}.qchip.red{background:var(--badbg);color:var(--bad)}.qchip.none{background:#F1F5F9;color:var(--mut)}
 
+
+/* yarn-style headline cards, donut, gradation bars */
+.bigy{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.bigy .bigc{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px 24px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.bigy .bigc::before{content:'';position:absolute;left:0;right:0;top:0;height:4px;background:#A20013}
+.bigy .bigc:nth-child(2)::before{background:#2563EB}.bigy .bigc:nth-child(3)::before{background:#0D9488}
+.bigy .bigc .l{font-size:13.5px;color:var(--mut);font-weight:500}
+.bigy .bigc .v{font-size:40px;font-weight:700;letter-spacing:-.035em;margin-top:8px;font-variant-numeric:tabular-nums;line-height:1.15}
+.bigy .bigc .v span{font-size:16px;color:var(--mut);font-weight:500;margin-left:2px}
+.bigy .bigc .s{font-size:13px;color:var(--mut);margin-top:4px}
+@media(max-width:820px){.bigy{grid-template-columns:1fr}.bigy .bigc .v{font-size:32px}}
+.pierow{display:flex;gap:28px;align-items:center;flex-wrap:wrap}.pierow svg{flex:0 0 auto}
+.pieleg{flex:1;min-width:300px;border-collapse:collapse;font-size:14px}.pieleg td{padding:10px 8px;border-bottom:1px solid var(--line)}.pieleg td.n{text-align:right;white-space:nowrap}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+tr.tot td{font-weight:600;background:#F8FAFC}
+.dform{display:grid;grid-template-columns:1fr 1fr;gap:14px}.dform label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--char)}
+.pill.n{background:#F1F5F9;color:var(--char);font-weight:600}.btn.ghost{border-color:transparent;background:transparent;color:var(--brand)}
+.cmp{margin:0 0 12px}.cmp .ct{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-bottom:4px}.cmp .ctrk{height:10px;background:#F1F5F9;border-radius:5px;overflow:hidden}.cmp .ctrk i{display:block;height:100%;border-radius:5px}.cmp .cm{font-size:12px;color:var(--mut);margin-top:3px}
+.gbar{display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;background:#F1F5F9}.gbar i{display:block;height:100%}
 /* ===== theme: same look as the Yarn Stock Tracker ===== */
 :root{--bg:#F3F5F9;--card:#fff;--ink:#0F172A;--char:#334155;--mut:#64748B;--line:#E5E9F0;--navy:#0F172A;--navy2:#1E293B;--brand:#A20013;
   --acc:#0F172A;--accbg:#EEF2F7;--accent:#2563EB;--ink-2:#64748B;--line-2:#E5E9F0;
@@ -285,7 +304,10 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#2563EB;box-shado
   <div id="conn" class="banner info">Connecting…</div>
   <section id="v-daily"></section>
   <section id="v-trends" class="hidden"></section>
+  <section id="v-mq" class="hidden"></section>
   <section id="v-eff" class="hidden"></section>
+  <section id="v-link" class="hidden"></section>
+  <section id="v-designs" class="hidden"></section>
   <section id="v-effup" class="hidden"></section>
   <section id="v-upload" class="hidden"></section>
   <section id="v-production" class="hidden"></section>
@@ -815,7 +837,7 @@ const stopTxt = s => `${fmt(s.line)} stop line${s.line === 1 ? '' : 's'}${s.mtr 
 const lineInTotal = r => !!r.line && Math.abs(r.total - (r.fault + r.silai + r.line)) < 0.01 && Math.abs(r.total - (r.fault + r.silai)) > 0.01;
 const FNAME = () => FACTORIES[S.factory].name;
 function setFactory(f, quiet) {
-  S.factory = f; S.days = S.data[f] || (S.data[f] = {}); S.eff = (S.effData || {})[f] || {}; S.effPending = null; if (S.effV) { S.effV.date = null; S.effV.month = null; }
+  S.factory = f; S.days = S.data[f] || (S.data[f] = {}); S.eff = (S.effData || {})[f] || {}; S.effPending = null; S.desBulk = null; if (S.effV) { S.effV.date = null; S.effV.month = null; }
   try { localStorage.setItem('gk-qt-factory', f); } catch (e) {}
   if (FACTORIES[f].grade) Object.assign(GRADE, FACTORIES[f].grade);
   S.selDate = null; S.selMac = null; S.mMac = null; S.rep = null; S.pending = null; S.prodPending = null; S.prodDraft = null; S.prodDate = null;
@@ -841,7 +863,7 @@ const DKEY = (f, d) => f + ':' + d;
 async function initStore() {
   let f0 = 1; try { f0 = +localStorage.getItem('gk-qt-factory') || 1; } catch (e) {}
   if (!SB) {
-    demoMode = true; S.loaded = true; setFactory(FACTORIES[f0] ? f0 : 1, true); loadEff();
+    demoMode = true; S.loaded = true; setFactory(FACTORIES[f0] ? f0 : 1, true); loadEff(); loadDesigns();
     setStatus('Local test mode', 'warn'); setConn('warn', 'Not connected to Supabase (config.js missing) — running in local test mode; nothing is saved for others.');
     try { const raw = localStorage.getItem('gk-qt-demo'); if (raw) { const o = JSON.parse(raw); for (const k in o) { const [f, d] = k.includes(':') ? k.split(':') : [1, k]; ingestDoc(+f, d, o[k]); } } } catch (e) {}
     afterLoad(); return;
@@ -852,7 +874,7 @@ async function initStore() {
   const { data: prof } = await SB.from('profiles').select('id,name,role,email').eq('id', SESSION.user.id).maybeSingle();
   PROFILE = prof;
   $('#signout').style.display = ''; $('#signout').onclick = () => SB.auth.signOut();
-  if (!PROFILE || PROFILE.role === 'blocked') { S.loaded = true; setConn('warn', `Your login (${SESSION.user.email}) has no access yet. Ask the admin to set your role in the yarn tracker (Masters → Users).`); ['daily', 'trends', 'eff', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).innerHTML = ''); return; }
+  if (!PROFILE || PROFILE.role === 'blocked') { S.loaded = true; setConn('warn', `Your login (${SESSION.user.email}) has no access yet. Ask the admin to set your role in the yarn tracker (Masters → Users).`); ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).innerHTML = ''); return; }
   isAdmin = PROFILE.role === 'admin';
   if (!isAdmin) { const { data: acc } = await SB.from('quality_access').select('factories').eq('user_id', SESSION.user.id).maybeSingle(); S.myFactories = (acc && acc.factories || []).map(Number); }
   const rl = isAdmin ? 'Admin' : S.myFactories.length ? 'Uploads ' + S.myFactories.map(f => 'F' + f).join(' + ') : 'View only';
@@ -875,7 +897,7 @@ async function loadAll() {
     for (const r of out) ingestDoc(r.factory, r.date, { rolls: r.rolls, production: r.production, prodDate: r.prod_date, source: r.source, savedAt: r.saved_at, savedBy: r.saved_by });
     S.days = S.data[S.factory]; S.loadedAt = Date.now();
     if (isAdmin && !S.names) { const { data: ps } = await SB.from('profiles').select('id,name,email'); S.names = {}; (ps || []).forEach(p => S.names[p.id] = p.name || p.email); }
-    await loadEff();
+    await loadEff(); await loadDesigns();
     S.loaded = true; setConn(null);
   } catch (e) { S.loaded = true; setConn('err', 'Could not read saved data: ' + e.message + (/prod_date/.test(e.message) ? ' — run the Factory 2 SQL update in Supabase first.' : '')); }
   clearTimeout(timer); afterLoad();
@@ -980,9 +1002,9 @@ function hideTip() { tip.style.display = 'none'; }
 document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(e, t.getAttribute('data-tip')); else hideTip(); });
 
 // ===================== router =====================
-const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
+const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', designs: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', mq: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
 function renderNav() {
-  const items = [['daily', 'Daily report'], ['trends', 'Trends'], ['eff', 'Efficiency'], ['machine', 'Machine history']];
+  const items = [['daily', 'Daily report'], ['trends', 'Trends'], ['mq', 'Monthly quality'], ['eff', 'Efficiency'], ['link', 'Quality vs efficiency'], ['designs', 'Running designs'], ['machine', 'Machine history']];
   if (canW()) items.push(['upload', 'Upload checking'], ['production', 'Production'], ['effup', 'Upload efficiency']);
   items.push(['history', 'History']);
   if (isAdmin) items.push(['access', 'Access']);
@@ -990,11 +1012,11 @@ function renderNav() {
 }
 function route() {
   const h = (location.hash || '#daily').slice(1);
-  S.view = ['daily', 'trends', 'eff', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].includes(h) ? h : 'daily';
+  S.view = ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].includes(h) ? h : 'daily';
   if ((S.view === 'upload' || S.view === 'production' || S.view === 'effup') && !canW() && S.loaded) S.view = 'daily';
   if (S.view === 'access' && !isAdmin) S.view = 'daily';
   renderNav();
-  ['daily', 'trends', 'eff', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).classList.toggle('hidden', v !== S.view));
+  ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).classList.toggle('hidden', v !== S.view));
   render();
 }
 addEventListener('hashchange', route);
@@ -1003,6 +1025,9 @@ function render() {
   if (S.view === 'daily') renderDaily();
   else if (S.view === 'trends') renderTrends();
   else if (S.view === 'eff') renderEff();
+  else if (S.view === 'link') renderLink();
+  else if (S.view === 'designs') renderDesigns();
+  else if (S.view === 'mq') renderMQ();
   else if (S.view === 'effup') renderEffUpload();
   else if (S.view === 'upload') renderUpload();
   else if (S.view === 'production') renderProduction();
@@ -2272,15 +2297,7 @@ function renderEffMonth(el, head) {
     <div class="t"><div class="n">${fmt(t.mtr)}<small>m</small></div><div class="w">Metres knitted</div><div class="x">${fmt(t.kg)} kg</div></div>
     <div class="t"><div class="n">${fmt(t.stopped + t.sample)}</div><div class="w">Machine-days stopped / sample</div></div></div>
   <div class="card" style="margin-bottom:14px;padding:10px 14px">${lagSwitch()}</div>
-  <div class="grid two" style="align-items:start;margin-bottom:14px">
-    <div class="card"><h2>Speed vs quality — every machine this month</h2><div class="sub" style="margin-bottom:6px">Right = runs fast. Low = clean fabric. Hover a dot for numbers, click to open.</div><div id="effScatter"></div>
-      <div class="legend"><span><i style="background:${ZONE.green}"></i>fast & clean</span><span><i style="background:${ZONE.orange}"></i>one problem</span><span><i style="background:${ZONE.red}"></i>slow & faulty</span><span>Lines: ${EFFG.good}% efficiency · ${GRADE.greenMax} faults/100 m</span></div></div>
-    <div class="card"><h2>What the chart says</h2><div class="attn">
-      ${[['slowFaulty', 'Slow and faulty — fix first', 'var(--bad)'], ['fastFaulty', 'Runs fast, but faulty fabric', 'var(--warn)'], ['slowClean', 'Clean fabric, but slow', 'var(--warn)'], ['fastClean', 'Fast and clean', 'var(--ok)']].map(([k, lab, c]) => `<div style="flex-direction:column;align-items:flex-start;gap:4px"><b style="color:${c};min-width:0">${lab}</b><span>${Q[k].length ? Q[k].sort((a, b) => a.m - b.m).map(p => `<button class="tk ${k === 'fastClean' ? 'g' : k === 'slowFaulty' ? '' : 'o'}" onclick="openEffMachine(${p.m},null,'${ym}')">M${p.m}</button>`).join('') : '<span class="muted">none</span>'}</span></div>`).join('')}
-      ${P.filter(p => p.eff != null && !p.q).length ? `<div><span class="muted">No checking data matched for M${P.filter(p => p.eff != null && !p.q).map(p => p.m).join(', M')}</span></div>` : ''}</div></div></div>
-  <div class="card" style="margin-bottom:14px"><h2>Does slow running make worse fabric?</h2><p style="margin:0 0 10px">${link}</p>
-    ${['green', 'orange', 'red'].map(k => { const b = B[k]; const mx = Math.max(...['green', 'orange', 'red'].map(x => B[x].f100 || 0), GRADE.redMin); return `<div class="bar-row"><span class="lab" style="width:170px">${{ green: `Fast days (${EFFG.good}%+)`, orange: `Medium (${EFFG.low}–${EFFG.good}%)`, red: `Slow days (below ${EFFG.low}%)` }[k]}</span><span class="trk"><i style="width:${b.f100 ? b.f100 / mx * 100 : 0}%;background:${ZONE[k]}"></i></span><span class="val" style="width:150px">${b.takas ? `${fmt(b.f100, 2)} <span class="muted" style="font-weight:400">/100 m</span>` : '–'}</span><span class="muted" style="font-size:12px;width:170px">${b.takas ? `${b.takas} takas · ${pct(b.red, b.takas)}% second` : 'no matched takas'}</span></div>`; }).join('')}
-    <div class="sub" style="margin-top:6px">Each machine-day is put in a group by its efficiency, then the takas checked from that machine on the linked checking day are added up.</div></div>
+  <div class="card" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h2 style="margin:0">Does efficiency affect fabric quality?</h2><div class="sub">Speed vs quality per machine, slow vs fast days, RPM, remarks and designs — all on one page.</div></div><button class="btn primary" onclick="S.linkV.month='${ym}';location.hash='link'">Open Quality vs efficiency →</button></div>
   <div class="grid two" style="align-items:start;margin-bottom:14px">
     <div class="card"><h2>Factory efficiency, day by day</h2><div id="effLine"></div></div>
     <div class="card"><h2>Good takas %, same days</h2><div id="qLine"></div></div></div>
@@ -2301,7 +2318,6 @@ function renderEffMonth(el, head) {
   ${S.effV.mdetail ? `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Mac</th><th class="n">Days</th><th class="n">Running</th><th class="n">Avg eff %</th><th class="n">Time used %</th><th class="n">Hours lost</th><th class="n">LESS h</th><th class="n">Metres</th><th class="n">Kg</th><th class="n">Takas checked</th><th class="n">Faults/100 m</th><th class="n">Second</th></tr></thead><tbody>
     ${P.map(p => `<tr class="click" onclick="openEffMachine(${p.m},null,'${ym}')"><td><b>M${p.m}</b></td><td class="n">${p.days}</td><td class="n">${p.runDays}</td><td class="n">${p.eff != null ? `<b style="color:${effCol(p.eff)}">${fmt(p.eff, 1)}</b>` : '–'}</td><td class="n">${fmt(p.used, 1)}</td><td class="n">${fmt(p.lost / 60, 1)}</td><td class="n">${fmt(p.less / 60, 1)}</td><td class="n">${fmt(p.mtr)}</td><td class="n">${fmt(p.kg)}</td><td class="n">${p.q ? p.q.takas : '–'}</td><td class="n">${p.q ? zPill(p.q.f100) : '–'}</td><td class="n">${p.q ? p.q.red : '–'}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td>Total</td><td></td><td></td><td class="n">${fmt(t.eff, 1)}</td><td class="n">${fmt(t.used, 1)}</td><td class="n">${fmt(t.lostMin / 60, 1)}</td><td class="n">${fmt(t.lessMin / 60, 1)}</td><td class="n">${fmt(t.mtr)}</td><td class="n">${fmt(t.kg)}</td><td></td><td></td><td></td></tr></tfoot></table></div></div>` : ''}`;
-  scatterChart($('#effScatter'), withQ.map(p => { const k = quad(p); return { x: p.eff, y: p.q.f100, label: 'M' + p.m, color: k === 'fastClean' ? ZONE.green : k === 'slowFaulty' ? ZONE.red : ZONE.orange, tip: `<b>Machine ${p.m}</b><br>${fmt(p.eff, 1)}% average efficiency<br>${fmt(p.q.f100, 2)} faults per 100 m (${p.q.takas} takas, ${p.q.red} second)`, onclick: `openEffMachine(${p.m},null,'${ym}')` }; }), { xRef: EFFG.good, yRef: GRADE.greenMax });
   const dl = M.daily;
   lineChart($('#effLine'), dl.filter(x => x.t.eff != null).map(x => ({ v: +x.t.eff.toFixed(2), label: shortDate(x.d), tip: `<b>${fmtDate(x.d)}</b><br>${fmt(x.t.eff, 1)}% efficiency · ${x.t.running} machines running<br>${fmt(x.t.mtr)} m`, onclick: `S.effV.mode='day';S.effV.date='${x.d}';render()` })), { min: Math.max(0, Math.floor(Math.min(...dl.filter(x => x.t.eff != null).map(x => x.t.eff), EFFG.low) / 10) * 10 - 10), max: 100, step: 10, refs: [EFFG.good, EFFG.low], refColor: v => v >= EFFG.good ? ZONE.green : ZONE.orange, h: 200 });
   const qd = dl.filter(x => x.q);
@@ -2421,8 +2437,336 @@ async function askDeleteEff(d) {
 }
 
 
+// ===================== QUALITY vs EFFICIENCY (analysis) =====================
+S.linkV = { month: null, detail: false };
+function pearson(xs, ys) {
+  const n = xs.length; if (n < 3) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  return sxx && syy ? sxy / Math.sqrt(sxx * syy) : null;
+}
+const normDesign = s => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+// every running machine-day that also has checked rolls on its linked checking day
+function linkPairs(days) {
+  const out = [];
+  for (const d of days) {
+    const qd = qDateFor(d), Q = S.days[qd]; if (!Q || !Q.rolls.length) continue;
+    for (const r of effDayRows(d)) {
+      if (r.status !== 'run' || r.eff == null) continue;
+      const rolls = Q.rolls.filter(x => x.mac === r.m); if (!rolls.length) continue;
+      const sh = r.mc.shifts.filter(s => s.run > 0);
+      const sp = sh.map(s => s.speed).filter(v => v > 0);
+      const tags = new Set([...effLossTags(r.mc.remA).tags, ...effLossTags(r.mc.remB).tags]);
+      out.push({ d, qd, m: r.m, eff: r.eff, speed: sp.length ? sp.reduce((a, b) => a + b, 0) / sp.length : null, design: normDesign((sh[0] || r.mc.shifts[0] || {}).qual), tags, less: r.less, rolls, t: dayTotals(rolls) });
+    }
+  }
+  return out;
+}
+function poolT(pairs) { return dayTotals(pairs.flatMap(p => p.rolls)); }
+function cmpRow(label, t, base, n, extra = '') {
+  const mx = Math.max(GRADE.redMin, t.f100 || 0, base ? base.f100 || 0 : 0) * 1.1;
+  const worse = base && base.takas && t.f100 > base.f100 * 1.2, better = base && base.takas && t.f100 < base.f100 * 0.83;
+  return `<div class="cmp"><div class="ct"><span>${label}</span><b>${fmt(t.f100, 2)} <span class="muted" style="font-weight:400;font-size:12px">faults / 100 m</span></b></div><div class="ctrk"><i style="width:${t.f100 / mx * 100}%;background:${worse ? ZONE.red : better ? ZONE.green : '#2563EB'}"></i></div><div class="cm">${n} machine-day${n > 1 ? 's' : ''} · ${t.takas} takas · ${fmt(t.redPct, 0)}% second${extra}</div></div>`;
+}
+function renderLink() {
+  const el = $('#v-link');
+  if (!S.loaded) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  if (S.effMissing) { el.innerHTML = setupBanner(); return; }
+  const ds = effDates();
+  const head = sub => `<div class="pagehead"><div><div class="sub">${FNAME()} · links between knitting efficiency and fabric quality</div><h1>Quality vs efficiency</h1></div>${sub || ''}</div>`;
+  if (!ds.length) { el.innerHTML = head() + `<div class="card empty"><b>Needs efficiency reports</b>Upload the daily efficiency report together with the roll checking report. This page compares the two, machine by machine and day by day.${canW() ? `<br><br><button class="btn primary" onclick="location.hash='effup'">Upload efficiency report</button>` : ''}</div>`; return; }
+  const months = [...new Set(ds.map(d => d.slice(0, 7)))];
+  if (S.linkV.month !== 'all' && !months.includes(S.linkV.month)) S.linkV.month = months[months.length - 1];
+  const days = S.linkV.month === 'all' ? ds : ds.filter(d => d.startsWith(S.linkV.month));
+  const per = S.linkV.month === 'all' ? 'all data' : monthName(S.linkV.month);
+  const pick = `<div class="row"><select onchange="S.linkV.month=this.value;render()">${months.slice().reverse().map(m => `<option value="${m}" ${m === S.linkV.month ? 'selected' : ''}>${monthName(m)}</option>`).join('')}<option value="all" ${S.linkV.month === 'all' ? 'selected' : ''}>All months</option></select></div>`;
+  const P = linkPairs(days);
+  const runMD = days.reduce((a, d) => a + effDayRows(d).filter(r => r.status === 'run').length, 0);
+  if (!P.length) { el.innerHTML = head(pick) + `<div class="card" style="margin-bottom:14px;padding:10px 14px">${lagSwitch()}</div><div class="card empty"><b>No matching days yet for ${per}</b>There are ${days.length} efficiency report${days.length > 1 ? 's' : ''}, but no checking reports for the linked checking days (${days.slice(0, 4).map(d => fmtDate(qDateFor(d))).join(', ')}${days.length > 4 ? '…' : ''}). Upload those checking reports, or switch "same day / next day" above.</div>`; return; }
+  // --- core numbers
+  const B = { green: P.filter(p => effGrade(p.eff) === 'green'), orange: P.filter(p => effGrade(p.eff) === 'orange'), red: P.filter(p => effGrade(p.eff) === 'red') };
+  const BT = Object.fromEntries(Object.entries(B).map(([k, v]) => [k, poolT(v)]));
+  const r = pearson(P.map(p => p.eff), P.map(p => p.t.f100));
+  const rWord = r == null || P.length < 10 ? null : Math.abs(r) < 0.15 ? 'No link' : Math.abs(r) < 0.35 ? 'Weak link' : Math.abs(r) < 0.6 ? 'Clear link' : 'Strong link';
+  const rDir = r == null ? '' : r < 0 ? 'faster machine-days had fewer faults' : 'faster machine-days had more faults';
+  const ratio = BT.green.takas >= 10 && BT.red.takas >= 10 ? BT.red.f100 / BT.green.f100 : null;
+  const allT = poolT(P); const slowRed = BT.red.red + BT.orange.red;
+  // --- per machine
+  const byM = {}; for (const p of P) (byM[p.m] ||= []).push(p);
+  const effAll = {}; for (const d of days) for (const x of effDayRows(d)) if (x.status === 'run' && x.eff != null) (effAll[x.m] ||= []).push(x.eff);
+  const M = Object.keys(byM).map(Number).sort((a, b) => a - b).map(m => { const ps = byM[m], t = poolT(ps), e = effAll[m].reduce((a, b) => a + b, 0) / effAll[m].length; return { m, eff: e, t, n: ps.length, quad: (e >= EFFG.good ? 'fast' : 'slow') + (t.f100 <= GRADE.greenMax ? 'Clean' : 'Faulty') }; });
+  const Q = { fastClean: [], fastFaulty: [], slowClean: [], slowFaulty: [] }; M.forEach(x => Q[x.quad].push(x));
+  const QW = { slowFaulty: ['Slow and faulty — fix first', 'var(--bad)', ''], fastFaulty: ['Runs fast, but faulty fabric', 'var(--warn)', 'o'], slowClean: ['Clean fabric, but slow', 'var(--warn)', 'o'], fastClean: ['Fast and clean', 'var(--ok)', 'g'] };
+  // --- remarks written in efficiency report vs quality
+  const base = P.filter(p => !p.tags.size), baseT = poolT(base);
+  const tagRows = EFF_TAGS.filter(([k]) => !['stop', 'sample'].includes(k)).map(([k, lab]) => { const ps = P.filter(p => p.tags.has(k)); return { k, lab, ps, t: poolT(ps) }; }).filter(x => x.ps.length >= 2).sort((a, b) => b.ps.length - a.ps.length);
+  const taar = tagRows.find(x => x.k === 'taarcut');
+  const cutsPer10 = t => t.takas ? t.cuts / t.takas * 10 : 0;
+  // --- speed groups
+  const sp = P.filter(p => p.speed);
+  let spG = [];
+  if (sp.length) {
+    const uniq = [...new Set(sp.map(p => Math.round(p.speed / 50) * 50))].sort((a, b) => a - b);
+    if (uniq.length <= 5) spG = uniq.map(v => ({ lab: `${fmt(v)} rpm`, ps: sp.filter(p => Math.round(p.speed / 50) * 50 === v) }));
+    else { const s = sp.map(p => p.speed).sort((a, b) => a - b), c1 = s[Math.floor(s.length / 3)], c2 = s[Math.floor(s.length * 2 / 3)]; spG = [{ lab: `Below ${fmt(c1)} rpm`, ps: sp.filter(p => p.speed < c1) }, { lab: `${fmt(c1)}–${fmt(c2)} rpm`, ps: sp.filter(p => p.speed >= c1 && p.speed < c2) }, { lab: `${fmt(c2)} rpm and above`, ps: sp.filter(p => p.speed >= c2) }]; }
+    spG = spG.filter(g => g.ps.length).map(g => ({ ...g, t: poolT(g.ps), eff: g.ps.reduce((a, p) => a + p.eff, 0) / g.ps.length }));
+  }
+  // --- designs
+  const byD = {}; for (const p of P) (byD[p.design || '—'] ||= []).push(p);
+  const D = Object.entries(byD).map(([k, ps]) => ({ k, ps, t: poolT(ps), eff: ps.reduce((a, p) => a + p.eff, 0) / ps.length, macs: [...new Set(ps.map(p => p.m))].sort((a, b) => a - b) })).sort((a, b) => b.t.mtr - a.t.mtr);
+  // --- verdict
+  let verdict;
+  if (ratio == null) verdict = `Too few matched takas on slow days and fast days to judge yet (need 10 takas each). The machine picture below already works.`;
+  else if (ratio >= 1.2) verdict = `<b style="color:var(--bad)">Yes — slow running goes with worse fabric.</b> On days a machine ran below ${EFFG.low}%, its fabric had <b>${fmt(BT.red.f100, 1)}</b> faults per 100 m, against <b>${fmt(BT.green.f100, 1)}</b> when it ran above ${EFFG.good}% (${fmt((ratio - 1) * 100, 0)}% more). The same problems that stop a machine — taarcut, yarn breaks, beam trouble — also damage the fabric.`;
+  else if (ratio <= 0.83) verdict = `<b>Slow days had fewer faults</b> (${fmt(BT.red.f100, 1)} vs ${fmt(BT.green.f100, 1)} per 100 m). Lost time here comes mostly from stops and beam changes, not from fabric problems — and fast machines may be running too hard.`;
+  else verdict = `<b>No clear link.</b> Slow days had ${fmt(BT.red.f100, 1)} faults per 100 m, fast days ${fmt(BT.green.f100, 1)}. Efficiency and quality problems have different causes here, so treat them separately.`;
+
+  el.innerHTML = head(pick) + `
+  <div class="card" style="margin-bottom:14px;padding:10px 14px">${lagSwitch()}<div class="sub" style="margin-top:4px">${P.length} of ${runMD} running machine-days in ${per} have checked rolls to compare.</div></div>
+  <div class="bigy">
+    <div class="bigc"><div class="l">Faults on slow vs fast days</div><div class="v">${ratio == null ? '–' : (ratio >= 1 ? '+' : '−') + fmt(Math.abs(ratio - 1) * 100, 0) + '<span>%</span>'}</div><div class="s">${ratio == null ? 'needs more matched data' : `${fmt(BT.red.f100, 1)} vs ${fmt(BT.green.f100, 1)} faults per 100 m`}</div></div>
+    <div class="bigc"><div class="l">Machines slow and faulty</div><div class="v">${Q.slowFaulty.length}<span> of ${M.length}</span></div><div class="s">${Q.slowFaulty.length ? 'M' + Q.slowFaulty.map(x => x.m).join(', M') + ' — fix these first' : 'none — good'}</div></div>
+    <div class="bigc"><div class="l">Second-quality takas from slow machines</div><div class="v">${allT.red ? fmt(slowRed / allT.red * 100, 0) : 0}<span>%</span></div><div class="s">${slowRed} of ${allT.red} second takas came from machine-days below ${EFFG.good}%</div></div>
+  </div>
+  <div class="card" style="margin:14px 0"><h2>The answer for ${per}</h2><p style="margin:0">${verdict}</p></div>
+  <div class="grid two" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h2>Speed vs quality — every machine</h2><div class="sub" style="margin-bottom:6px">Right = runs fast. Low = clean fabric. Hover a dot for numbers, click to open.</div><div id="lkScatter"></div>
+      <div class="legend"><span><i style="background:${ZONE.green}"></i>fast & clean</span><span><i style="background:${ZONE.orange}"></i>one problem</span><span><i style="background:${ZONE.red}"></i>slow & faulty</span><span>Lines: ${EFFG.good}% efficiency · ${GRADE.greenMax} faults/100 m</span></div></div>
+    <div class="card"><h2>What to do, machine by machine</h2><div class="attn">
+      ${['slowFaulty', 'fastFaulty', 'slowClean', 'fastClean'].map(k => `<div style="flex-direction:column;align-items:flex-start;gap:4px"><b style="color:${QW[k][1]};min-width:0">${QW[k][0]}</b><span>${Q[k].length ? Q[k].map(x => `<button class="tk ${QW[k][2]}" onclick="openEffMachine(${x.m},null,${S.linkV.month === 'all' ? 'null' : `'${S.linkV.month}'`})">M${x.m}</button>`).join('') : '<span class="muted">none</span>'}</span>
+        <span class="sub">${{ slowFaulty: 'Both problems at once — usually mechanical: needles, guide bars, let-off. Maintenance first.', fastFaulty: 'Speed is fine but fabric suffers — check yarn quality, tension, or try a little lower speed.', slowClean: 'Fabric is fine, the machine just stops a lot — look at beam changes, stops and operator attention.', fastClean: 'Benchmark machines — copy their settings to the others.' }[k]}</span></div>`).join('')}</div></div></div>
+  <div class="grid two" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h2>Fabric quality by efficiency level</h2><div class="sub" style="margin-bottom:10px">Every machine-day put in a group by its efficiency; its checked takas added up. Red = clearly worse than fast days.</div>
+      ${[['green', `Fast days (${EFFG.good}%+)`], ['orange', `Medium (${EFFG.low}–${EFFG.good}%)`], ['red', `Slow days (below ${EFFG.low}%)`]].map(([k, lab]) => B[k].length ? cmpRow(lab, BT[k], k === 'green' ? null : BT.green, B[k].length) : `<div class="cmp"><div class="ct"><span>${lab}</span><span class="muted">no matched days</span></div></div>`).join('')}</div>
+    <div class="card"><h2>Machine speed (RPM) vs fabric</h2><div class="sub" style="margin-bottom:10px">Speed from the efficiency report. Compared with the slowest group: red = clearly worse, green = clearly better.</div>
+      ${spG.length ? spG.map((g, i) => cmpRow(g.lab, g.t, i ? spG[0].t : null, g.ps.length, ` · ${fmt(g.eff, 0)}% eff`)).join('') : '<div class="muted">No speeds in the reports.</div>'}
+      <div class="sub" style="margin-top:6px">Different designs run at different speeds — read together with the design table below.</div></div></div>
+  <div class="card" style="margin-bottom:14px"><h2>When the efficiency report writes a problem — does it show in the fabric?</h2>
+    <div class="sub" style="margin-bottom:10px">Machine-days with that remark in the efficiency report, compared with days that had <b>no remark</b>. Red = clearly worse fabric than normal days, green = clearly better, blue = about the same.</div>
+    ${base.length ? cmpRow('<b>No remark (normal days)</b>', baseT, null, base.length, ` · ${fmt(cutsPer10(baseT), 1)} taarcut cuts / 10 takas`) : ''}
+    ${tagRows.length ? tagRows.map(x => cmpRow(esc(x.lab), x.t, base.length ? baseT : null, x.ps.length, ` · ${fmt(cutsPer10(x.t), 1)} taarcut cuts / 10 takas`)).join('') : '<div class="muted">No remarks matched to checked rolls yet.</div>'}
+    ${taar && base.length ? `<p style="margin:10px 0 0">When <b>TAARCUT</b> was written in the efficiency report, the checker found <b>${fmt(cutsPer10(taar.t), 1)}</b> taarcut cuts per 10 takas, against <b>${fmt(cutsPer10(baseT), 1)}</b> on normal days${cutsPer10(taar.t) > cutsPer10(baseT) * 1.3 ? ' — the two reports agree, the cut yarn reaches the fabric.' : cutsPer10(taar.t) < cutsPer10(baseT) * 0.77 ? ' — fewer than normal: taarcut is being fixed before it reaches the fabric, or it is not being written in the checking report.' : ' — about the same.'}</p>` : ''}</div>
+  <div class="card" style="margin-bottom:14px"><h2>Design-wise: efficiency and quality</h2><div class="tbl-wrap"><table><thead><tr><th>Design (quality column)</th><th class="n">Machine-days</th><th class="n">Avg efficiency</th><th class="n">Takas</th><th class="n">Faults / 100 m</th><th class="n">Second</th><th>Machines</th></tr></thead><tbody>
+    ${D.map(x => `<tr><td><b>${esc(x.k)}</b></td><td class="n">${x.ps.length}</td><td class="n"><b style="color:${effCol(x.eff)}">${fmt(x.eff, 1)}%</b></td><td class="n">${x.t.takas}</td><td class="n">${zPill(x.t.f100)}</td><td class="n">${x.t.red ? `<b style="color:var(--bad)">${x.t.red}</b> <span class="muted">(${fmt(x.t.redPct, 0)}%)</span>` : '0'}</td><td class="muted">M${x.macs.join(', M')}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="grid two" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h2>Factory efficiency, day by day</h2><div id="lkEff"></div></div>
+    <div class="card"><h2>Faults per 100 m, same days</h2><div id="lkQ"></div></div></div>
+  <div class="toggle"><button class="btn" onclick="S.linkV.detail=!S.linkV.detail;render()">${S.linkV.detail ? 'Hide machine table ▴' : 'Show machine table ▾'}</button></div>
+  ${S.linkV.detail ? `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Mac</th><th class="n">Avg efficiency</th><th class="n">Matched days</th><th class="n">Takas</th><th class="n">Faults / 100 m</th><th class="n">Second</th><th class="n">Taarcut cuts / 10 takas</th><th>Group</th></tr></thead><tbody>
+    ${M.map(x => `<tr><td><b>M${x.m}</b></td><td class="n"><b style="color:${effCol(x.eff)}">${fmt(x.eff, 1)}%</b></td><td class="n">${x.n}</td><td class="n">${x.t.takas}</td><td class="n">${zPill(x.t.f100)}</td><td class="n">${x.t.red}</td><td class="n">${fmt(cutsPer10(x.t), 1)}</td><td style="color:${QW[x.quad][1]}">${QW[x.quad][0]}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+  scatterChart($('#lkScatter'), M.map(x => ({ x: x.eff, y: x.t.f100, label: 'M' + x.m, color: x.quad === 'fastClean' ? ZONE.green : x.quad === 'slowFaulty' ? ZONE.red : ZONE.orange, tip: `<b>Machine ${x.m}</b><br>${fmt(x.eff, 1)}% average efficiency<br>${fmt(x.t.f100, 2)} faults per 100 m (${x.t.takas} takas, ${x.t.red} second)`, onclick: `openEffMachine(${x.m},null,${S.linkV.month === 'all' ? 'null' : `'${S.linkV.month}'`})` })), { xRef: EFFG.good, yRef: GRADE.greenMax });
+  const daysQ = days.filter(d => S.days[qDateFor(d)] && S.days[qDateFor(d)].rolls.length);
+  const effPts = daysQ.map(d => { const t = effTot(effDayRows(d)); return { v: +(t.eff || 0).toFixed(2), label: shortDate(d), tip: `<b>${fmtDate(d)}</b><br>${fmt(t.eff, 1)}% efficiency`, onclick: `S.effV.mode='day';S.effV.date='${d}';location.hash='eff'` }; });
+  const lo = Math.max(0, Math.floor(Math.min(...effPts.map(p => p.v), EFFG.low) / 10) * 10 - 10);
+  lineChart($('#lkEff'), effPts, { min: lo, max: 100, step: 10, refs: [EFFG.good, EFFG.low], refColor: v => v >= EFFG.good ? ZONE.green : ZONE.orange, h: 200 });
+  lineChart($('#lkQ'), daysQ.map(d => { const t = dayTotals(S.days[qDateFor(d)].rolls); return { v: +t.f100.toFixed(2), label: shortDate(d), tip: `<b>${fmtDate(d)}</b> knitting → checked ${fmtDate(qDateFor(d))}<br>${fmt(t.f100, 2)} faults / 100 m · ${t.red} second`, onclick: `S.selDate='${qDateFor(d)}';location.hash='daily'` }; }), { refs: [GRADE.greenMax, GRADE.redMin], h: 200 });
+}
+
+// ===================== MONTHLY QUALITY & GRADATION =====================
+S.mqV = { month: null };
+function monthQ(ym) {
+  const days = sortedDates().filter(d => d.startsWith(ym) && S.days[d].rolls.length);
+  const rolls = days.flatMap(d => S.days[d].rolls);
+  let produced = 0, prodDays = 0; for (const d of days) { const p = S.days[d].production || {}; if (Object.keys(p).length) { prodDays++; for (const m in p) produced += +p[m] || 0; } }
+  return { ym, days, rolls, t: dayTotals(rolls), ms: machineStats(rolls), produced, prodDays };
+}
+function donutSvg(parts, total, sub) {
+  const R = 74, r = 48, cx = 90, cy = 90; let a0 = -Math.PI / 2; const sum = parts.reduce((a, p) => a + p.v, 0) || 1;
+  let s = `<svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Gradation share">`;
+  const pts = parts.filter(p => p.v > 0);
+  if (pts.length === 1) s += `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${pts[0].c}" stroke-width="${R - r}"><title>${pts[0].n}: 100%</title></circle>`;
+  else for (const p of pts) {
+    const a1 = a0 + p.v / sum * Math.PI * 2, gap = 0.012, b0 = a0 + gap, b1 = a1 - gap, lg = b1 - b0 > Math.PI ? 1 : 0;
+    const P = (rad, a) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
+    s += `<path d="M${P(R, b0)} A${R} ${R} 0 ${lg} 1 ${P(R, b1)} L${P(r, b1)} A${r} ${r} 0 ${lg} 0 ${P(r, b0)}Z" fill="${p.c}" data-tip="<b>${p.n}</b><br>${p.v} takas · ${fmt(p.v / sum * 100, 1)}%"/>`;
+    a0 = a1;
+  }
+  return s + `<text x="${cx}" y="${cy + 2}" text-anchor="middle" style="font-size:24px;font-weight:700;fill:var(--ink)">${fmt(total)}</text><text x="${cx}" y="${cy + 20}" text-anchor="middle" style="font-size:11px;fill:var(--mut)">${sub}</text></svg>`;
+}
+function stackCols(host, items, o = {}) {
+  if (!host) return; if (!items.length) { host.innerHTML = '<div class="muted">No data</div>'; return; }
+  const W = Math.max(host.clientWidth || 520, 300), H = o.h || 230, pl = 36, pr = 8, pt = 12, pb = 28;
+  const max = o.pct ? 100 : Math.max(...items.map(it => it.parts.reduce((a, p) => a + p.v, 0)), 1);
+  const tk = o.pct ? [0, 25, 50, 75, 100] : niceTicks(max, 4), mx = tk[tk.length - 1];
+  const bw = Math.min(46, (W - pl - pr) / items.length * 0.62), step = (W - pl - pr) / items.length, Y = v => pt + (1 - v / mx) * (H - pt - pb);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" height="${H}">`;
+  for (const t of tk) s += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${pl - 6}" y="${Y(t) + 4}" text-anchor="end">${t}${o.pct ? '%' : ''}</text>`;
+  items.forEach((it, i) => {
+    const x = pl + i * step + (step - bw) / 2, tot = it.parts.reduce((a, p) => a + p.v, 0); let acc = 0;
+    s += `<g style="cursor:${it.onclick ? 'pointer' : 'default'}" ${it.onclick ? `onclick="${it.onclick}"` : ''} data-tip="${esc(it.tip)}"><rect x="${pl + i * step}" y="${pt}" width="${step}" height="${H - pt - pb}" fill="transparent"/>`;
+    it.parts.forEach((p, j) => { if (!p.v) return; const v = o.pct ? p.v / tot * 100 : p.v; const y1 = Y(acc), y2 = Y(acc + v); acc += v; const top = j === it.parts.length - 1 || it.parts.slice(j + 1).every(q => !q.v);
+      s += `<rect x="${x}" y="${y2 + (j ? 0 : 0)}" width="${bw}" height="${Math.max(0, y1 - y2 - (acc < (o.pct ? 100 : tot) - 1e-9 || !top ? 1.5 : 0))}" rx="${top ? 3 : 0}" fill="${p.c}"/>`; });
+    s += `<text x="${x + bw / 2}" y="${H - pb + 16}" text-anchor="middle">${it.label}</text></g>`;
+  });
+  host.innerHTML = s + `<line class="ax" x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}"/></svg>`;
+}
+const gParts = t => [{ v: t.green, c: ZONE.green, n: 'Green · best' }, { v: t.orange, c: ZONE.orange, n: 'Orange · watch' }, { v: t.red, c: ZONE.red, n: 'Red · second quality' }];
+function chg(now, prev, lowerBetter = true, dec = 2) {
+  if (prev == null || now == null) return '<span class="muted">–</span>';
+  const d = now - prev; if (Math.abs(d) < Math.pow(10, -dec) / 2) return '<span class="muted">same</span>';
+  const good = lowerBetter ? d < 0 : d > 0;
+  return `<b style="color:${good ? 'var(--ok)' : 'var(--bad)'}">${d > 0 ? '▲' : '▼'} ${fmt(Math.abs(d), dec)}</b>`;
+}
+function renderMQ() {
+  const el = $('#v-mq');
+  if (!S.loaded) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  const ds = sortedDates().filter(d => S.days[d].rolls.length);
+  if (!ds.length) { el.innerHTML = `<div class="card empty"><b>No checking reports yet</b></div>`; return; }
+  const months = [...new Set(ds.map(d => d.slice(0, 7)))];
+  if (!months.includes(S.mqV.month)) S.mqV.month = months[months.length - 1];
+  const ym = S.mqV.month, i = months.indexOf(ym), A = monthQ(ym), Pm = i > 0 ? monthQ(months[i - 1]) : null, t = A.t, pt = Pm ? Pm.t : null;
+  const hist = months.slice(Math.max(0, i - 11), i + 1).map(monthQ);
+  const macs = MACS().filter(m => A.ms[m] || (Pm && Pm.ms[m]));
+  const mrow = m => { const s = A.ms[m], p = Pm && Pm.ms[m]; if (!s) return `<tr><td><b>M${m}</b></td><td colspan="6" class="muted">not checked this month</td></tr>`;
+    return `<tr class="click" onclick="openMachine(${m},'trend')"><td><b>M${m}</b></td><td style="min-width:180px"><div class="gbar" data-tip="${s.green} green · ${s.orange} orange · ${s.red} red">${['green', 'orange', 'red'].map(k => s[k] ? `<i style="flex:${s[k]};background:${ZONE[k]}"></i>` : '').join('')}</div></td><td class="n">${s.takas}</td><td class="n">${fmt(s.green / s.takas * 100, 0)}%</td><td class="n">${zPill(s.f100)}</td><td class="n">${s.red ? `<b style="color:var(--bad)">${s.red}</b>` : '0'}</td><td class="n">${chg(s.f100, p ? p.f100 : null)}</td></tr>`; };
+  const fm = [['Faults (knitting)', 'fault'], ['Silai', 'silai'], [HAS_TP() ? 'Stop line' : 'Stop lines', 'line']].concat(HAS_TP() ? [['TP', 'tp']] : []);
+  const p100 = (x, k) => x && x.mtr ? x[k] / x.mtr * 100 : null;
+  const best = Object.values(A.ms).filter(s => s.takas >= 5).sort((a, b) => a.f100 - b.f100);
+  el.innerHTML = `<div class="pagehead"><div><div class="sub">${FNAME()} · checking reports by month</div><h1>Monthly quality · ${monthName(ym)}</h1></div>
+    <div class="row"><button class="btn" ${i <= 0 ? 'disabled' : ''} onclick="S.mqV.month='${months[i - 1] || ''}';render()">◀</button><select onchange="S.mqV.month=this.value;render()">${months.slice().reverse().map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select><button class="btn" ${i >= months.length - 1 ? 'disabled' : ''} onclick="S.mqV.month='${months[i + 1] || ''}';render()">▶</button></div></div>
+  <p class="headline">${A.days.length} checking day${A.days.length > 1 ? 's' : ''}: <b>${fmt(t.takas)}</b> takas checked, <b style="color:${ZONE.green}">${fmt(t.greenPct, 0)}%</b> green and <b style="color:${ZONE.red}">${t.red}</b> second quality.${pt ? ` Faults per 100 m ${t.f100 <= pt.f100 ? 'improved' : 'got worse'} from ${fmt(pt.f100, 2)} to ${fmt(t.f100, 2)} since ${monthName(Pm.ym)}.` : ''}</p>
+  <div class="bigy">
+    <div class="bigc"><div class="l">Takas checked</div><div class="v">${fmt(t.takas)}</div><div class="s">${A.produced ? `of ${fmt(A.produced)} produced (${pctTxt(t.takas, A.produced)})` : 'production not uploaded'} · ${fmt(t.mtr)} m</div></div>
+    <div class="bigc"><div class="l">Green takas (best quality)</div><div class="v">${fmt(t.greenPct, 1)}<span>%</span></div><div class="s">${t.green} takas${pt ? ` · ${chg(t.greenPct, pt.greenPct, false, 1)} pts vs ${monthName(Pm.ym).split(' ')[0]}` : ''}</div></div>
+    <div class="bigc"><div class="l">Second quality</div><div class="v">${t.red}<span> takas</span></div><div class="s">${fmt(t.redM)} m · ${fmt(t.redPct, 1)}% of takas${pt ? ` · ${chg(t.redPct, pt.redPct, true, 1)} pts` : ''}</div></div>
+  </div>
+  <div class="card" style="margin:14px 0"><h2>Gradation this month</h2><div class="pierow">${donutSvg(gParts(t), t.takas, 'takas checked')}
+    <table class="pieleg"><tbody>${[['green', `Green · best quality`, `up to ${GRADE.greenMax} faults / 100 m`], ['orange', 'Orange · watch', `${GRADE.greenMax}–${GRADE.redMin} faults / 100 m`], ['red', 'Red · second quality', `${GRADE.redMin}+ faults / 100 m`]].map(([k, n, h]) => { const mtr = A.rolls.filter(r => gradeOf(takaF100(r)) === k).reduce((a, r) => a + r.mtr, 0); return `<tr><td><i class="sw" style="background:${ZONE[k]}"></i>${n} <span class="muted" style="font-size:12px">${h}</span></td><td class="n">${t[k]} takas</td><td class="n">${fmt(mtr)} m</td><td class="n"><b>${fmt(t.takas ? t[k] / t.takas * 100 : 0, 1)}%</b></td><td class="n" style="font-size:12px">${pt ? chg(t.takas ? t[k] / t.takas * 100 : 0, pt.takas ? pt[k] / pt.takas * 100 : 0, k !== 'green', 1) : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
+  <div class="grid two" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h2>Gradation month by month</h2><div class="sub" style="margin-bottom:6px">Share of green / orange / red takas each month</div><div id="mqMonths"></div>${hist.length < 2 ? '<div class="sub">More months appear here as data builds up.</div>' : ''}</div>
+    <div class="card"><h2>Faults per 100 m, month by month</h2><div id="mqF"></div></div></div>
+  <div class="card" style="margin-bottom:14px"><h2>Day by day in ${monthName(ym)}</h2><div class="sub" style="margin-bottom:6px">Takas checked each day, split by grade. Click a day to open it.</div><div id="mqDays"></div>
+    <div class="legend"><span><i style="background:${ZONE.green}"></i>green</span><span><i style="background:${ZONE.orange}"></i>orange</span><span><i style="background:${ZONE.red}"></i>red · second</span></div></div>
+  <div class="grid two" style="align-items:start;margin-bottom:14px">
+    <div class="card"><h2>Machines this month</h2><div class="tbl-wrap" style="max-height:560px"><table><thead><tr><th>Mac</th><th>Gradation</th><th class="n">Takas</th><th class="n">Green</th><th class="n">Faults / 100 m</th><th class="n">Second</th><th class="n">vs last month</th></tr></thead><tbody>${macs.map(mrow).join('')}</tbody></table></div></div>
+    <div><div class="card" style="margin-bottom:14px"><h2>What kind of faults</h2><div class="tbl-wrap"><table><thead><tr><th>Per 100 m</th><th class="n">${monthName(ym).split(' ')[0]}</th><th class="n">${Pm ? monthName(Pm.ym).split(' ')[0] : 'Last month'}</th><th class="n">Change</th></tr></thead><tbody>
+      ${fm.map(([n, k]) => `<tr><td>${n}</td><td class="n">${fmt(p100(t, k), 2)}</td><td class="n">${pt ? fmt(p100(pt, k), 2) : '–'}</td><td class="n">${pt ? chg(p100(t, k), p100(pt, k)) : '–'}</td></tr>`).join('')}
+      <tr><td>Taarcut cuts per 10 takas</td><td class="n">${fmt(t.takas ? t.cuts / t.takas * 10 : 0, 1)}</td><td class="n">${pt ? fmt(pt.takas ? pt.cuts / pt.takas * 10 : 0, 1) : '–'}</td><td class="n">${pt ? chg(t.takas ? t.cuts / t.takas * 10 : 0, pt.takas ? pt.cuts / pt.takas * 10 : 0, true, 1) : '–'}</td></tr>
+      <tr><td>Takas with loding</td><td class="n">${t.loding}</td><td class="n">${pt ? pt.loding : '–'}</td><td class="n"></td></tr>
+      <tr class="tot"><td><b>All faults</b></td><td class="n"><b>${fmt(t.f100, 2)}</b></td><td class="n">${pt ? fmt(pt.f100, 2) : '–'}</td><td class="n">${pt ? chg(t.f100, pt.f100) : '–'}</td></tr></tbody></table></div></div>
+    <div class="card"><h2>Best and worst machines</h2><div class="sub" style="margin-bottom:8px">Machines with at least 5 takas checked</div><div class="attn">
+      ${best.slice(0, 3).map(s => `<div class="go" onclick="openMachine(${s.mac},'trend')"><b style="color:var(--ok)">M${s.mac}</b><span>${fmt(s.f100, 2)} faults / 100 m · ${s.takas} takas${s.red ? ` · ${s.red} second` : ''}</span></div>`).join('')}
+      ${best.length > 3 ? best.slice(-3).reverse().filter(s => !best.slice(0, 3).includes(s)).map(s => `<div class="go" onclick="openMachine(${s.mac},'trend')"><b style="color:var(--bad)">M${s.mac}</b><span>${fmt(s.f100, 2)} faults / 100 m · ${s.takas} takas${s.red ? ` · <b>${s.red} second</b>` : ''}</span></div>`).join('') : ''}</div></div></div></div>`;
+  stackCols($('#mqMonths'), hist.map(h => ({ label: monthName(h.ym).slice(0, 3) + " '" + h.ym.slice(2, 4), parts: gParts(h.t), tip: `<b>${monthName(h.ym)}</b><br>${fmt(h.t.greenPct, 1)}% green · ${fmt(h.t.takas ? h.t.orange / h.t.takas * 100 : 0, 1)}% orange · ${fmt(h.t.redPct, 1)}% red<br>${h.t.takas} takas`, onclick: `S.mqV.month='${h.ym}';render()` })), { pct: true });
+  lineChart($('#mqF'), hist.map(h => ({ v: +h.t.f100.toFixed(2), label: monthName(h.ym).slice(0, 3), tip: `<b>${monthName(h.ym)}</b><br>${fmt(h.t.f100, 2)} faults / 100 m`, onclick: `S.mqV.month='${h.ym}';render()` })), { refs: [GRADE.greenMax, GRADE.redMin] });
+  stackCols($('#mqDays'), A.days.map(d => { const x = dayTotals(S.days[d].rolls); return { label: shortDate(d), parts: gParts(x), tip: `<b>${fmtDate(d)}</b><br>${x.green} green · ${x.orange} orange · ${x.red} red<br>${fmt(x.f100, 2)} faults / 100 m`, onclick: `S.selDate='${d}';location.hash='daily'` }; }), { h: 240 });
+}
+
+
+// ===================== RUNNING DESIGNS (stand-alone list, not linked to anything) =====================
+S.desData = { 1: {}, 2: {} }; S.desBulk = null;
+const DES = () => S.desData[S.factory] || (S.desData[S.factory] = {});
+const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+async function loadDesigns() {
+  S.desMissing = false;
+  if (demoMode) { try { const o = JSON.parse(localStorage.getItem('gk-qt-des-demo') || '{}'); for (const k in o) { const [f, m] = k.split(':'); (S.desData[f] ||= {})[m] = o[k]; } } catch (e) {} return; }
+  const { data, error } = await SB.from('quality_designs').select('factory,mac,design,since,next_design,next_from,note,history,saved_at,saved_by');
+  if (error) { if (/quality_designs|relation|does not exist|schema cache/i.test(error.message || '')) S.desMissing = true; return; }
+  for (const f in S.desData) S.desData[f] = {};
+  for (const r of data || []) (S.desData[r.factory] ||= {})[r.mac] = r;
+}
+async function saveDesignRow(m, patch) {
+  const old = DES()[m] || {};
+  const row = { factory: S.factory, mac: m, design: old.design || null, since: old.since || null, next_design: old.next_design || null, next_from: old.next_from || null, note: old.note || null, history: old.history || [], ...patch, saved_at: new Date().toISOString(), saved_by: SESSION ? SESSION.user.id : null };
+  for (const k of ['design', 'next_design', 'note']) row[k] = (row[k] || '').trim() || null;
+  for (const k of ['since', 'next_from']) row[k] = row[k] || null;
+  if (demoMode) { try { const o = JSON.parse(localStorage.getItem('gk-qt-des-demo') || '{}'); o[S.factory + ':' + m] = row; localStorage.setItem('gk-qt-des-demo', JSON.stringify(o)); } catch (e) {} }
+  else { const { error } = await SB.from('quality_designs').upsert(row); if (error) throw sbErr(error); }
+  DES()[m] = row; return row;
+}
+function dueTxt(d) {
+  if (!d) return '';
+  const n = Math.round((new Date(d + 'T00:00:00') - new Date(todayISO() + 'T00:00:00')) / 864e5);
+  return n > 1 ? `in ${n} days` : n === 1 ? 'tomorrow' : n === 0 ? '<b style="color:var(--warn)">due today</b>' : `<b style="color:var(--bad)">due ${-n} day${n < -1 ? 's' : ''} ago</b>`;
+}
+const runDays = d => d ? Math.max(0, Math.round((new Date(todayISO() + 'T00:00:00') - new Date(d + 'T00:00:00')) / 864e5)) : null;
+function renderDesigns() {
+  const el = $('#v-designs');
+  if (!S.loaded) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  if (S.desMissing) { el.innerHTML = `<div class="card empty"><b>One-time setup needed</b>Run <b>quality_designs.sql</b> in Supabase → SQL Editor, then refresh this page.</div>`; return; }
+  const ed = canW(), D = DES(), macs = MACS();
+  const all = [...new Set([...macs, ...Object.keys(D).map(Number)])].sort((a, b) => a - b);
+  const filled = all.filter(m => D[m] && D[m].design).length, nexts = all.filter(m => D[m] && D[m].next_design);
+  const due = nexts.filter(m => D[m].next_from && D[m].next_from <= todayISO());
+  const head = `<div class="pagehead"><div><div class="sub">${FNAME()}</div><h1>Running designs</h1></div><div class="row">${ed && !S.desBulk ? `<button class="btn" onclick="startDesBulk()">Fill / edit all machines</button>` : ''}</div></div>`;
+  if (S.desBulk) {
+    el.innerHTML = head + `<div class="card"><h2>Fill in all machines</h2><div class="sub" style="margin-bottom:12px">Type the running design for each machine. Leave a box empty if the machine is idle. "Since" is optional.</div>
+      <datalist id="desList">${desNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Mac</th><th>Running design</th><th>Since</th><th>Next design</th><th>Next from</th></tr></thead><tbody>
+      ${all.map(m => { const r = D[m] || {}; return `<tr><td><b>M${m}</b></td><td><input list="desList" data-m="${m}" data-k="design" value="${esc(r.design || '')}" style="width:100%;min-width:160px"></td><td><input type="date" data-m="${m}" data-k="since" value="${r.since || ''}"></td><td><input list="desList" data-m="${m}" data-k="next_design" value="${esc(r.next_design || '')}" style="width:100%;min-width:140px"></td><td><input type="date" data-m="${m}" data-k="next_from" value="${r.next_from || ''}"></td></tr>`; }).join('')}</tbody></table></div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="desBulkSave" onclick="saveDesBulk()">Save all</button><button class="btn" onclick="S.desBulk=null;render()">Cancel</button></div></div>`;
+    return;
+  }
+  el.innerHTML = head + `
+  <p class="headline">${filled} of ${all.length} machines have a running design.${nexts.length ? ` <b>${nexts.length}</b> design change${nexts.length > 1 ? 's' : ''} planned${due.length ? `, <b style="color:var(--warn)">${due.length} due now</b>` : ''}.` : ''}</p>
+  ${!filled && ed ? `<div class="card empty" style="margin-bottom:14px"><b>Start by filling all machines</b>One screen, one box per machine.<br><br><button class="btn primary" onclick="startDesBulk()">Fill all machines</button></div>` : ''}
+  <div class="card"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Mac</th><th>Running design</th><th>Running since</th><th>Next design</th><th>Starts</th><th></th></tr></thead><tbody>
+  ${all.map(m => { const r = D[m] || {}; const rd = runDays(r.since);
+    return `<tr><td><b>M${m}</b></td>
+      <td>${r.design ? `<b style="font-size:15px">${esc(r.design)}</b>` : '<span class="muted">—</span>'}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}</td>
+      <td>${r.since ? `${fmtDate(r.since)}<div class="sub">${rd} day${rd === 1 ? '' : 's'}</div>` : '<span class="muted">—</span>'}</td>
+      <td>${r.next_design ? `<span class="pill n" style="font-size:13px">${esc(r.next_design)}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${r.next_design ? (r.next_from ? `${fmtDate(r.next_from)}<div class="sub">${dueTxt(r.next_from)}</div>` : '<span class="muted">date not set</span>') : ''}</td>
+      <td style="text-align:right;white-space:nowrap">${ed ? `${r.next_design ? `<button class="btn sm primary" onclick="startNextDesign(${m})">Start next ▶</button> ` : ''}<button class="btn sm" onclick="editDesign(${m})">Edit</button>` : ''}${(r.history || []).length ? ` <button class="btn sm ghost" onclick="showDesHistory(${m})">History</button>` : ''}</td></tr>`; }).join('')}
+  </tbody></table></div></div>
+  ${ed ? '' : '<div class="sub" style="margin-top:8px">View only.</div>'}`;
+}
+function desNames() { const s = new Set(); for (const f in S.desData) for (const r of Object.values(S.desData[f])) { if (r.design) s.add(r.design); if (r.next_design) s.add(r.next_design); (r.history || []).forEach(h => h.design && s.add(h.design)); } return [...s].sort(); }
+function startDesBulk() { S.desBulk = true; render(); }
+async function saveDesBulk() {
+  const btn = $('#desBulkSave'); btn.disabled = true;
+  const by = {}; document.querySelectorAll('#v-designs input[data-m]').forEach(i => { (by[i.dataset.m] ||= {})[i.dataset.k] = i.value; });
+  const D = DES(); let n = 0;
+  try {
+    for (const m in by) {
+      const v = by[m], o = D[m] || {};
+      const same = ['design', 'since', 'next_design', 'next_from'].every(k => (v[k] || '').trim() === (o[k] || ''));
+      if (same) continue;
+      const patch = { ...v };
+      if (o.design && (v.design || '').trim() !== o.design) patch.history = [...(o.history || []), { design: o.design, from: o.since || null, to: todayISO() }].slice(-30);
+      await saveDesignRow(+m, patch); n++;
+    }
+    toast(n ? `Saved ${n} machine${n > 1 ? 's' : ''}` : 'Nothing changed'); S.desBulk = null; render();
+  } catch (e) { toast(e.code === 'invalid_argument' ? `You don't have edit rights for ${FNAME()}.` : 'Save failed: ' + e.message); btn.disabled = false; }
+}
+function editDesign(m) {
+  const r = DES()[m] || {};
+  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">Machine ${m}</h1><button class="btn sm" data-close>Close</button></div>
+    <datalist id="desList2">${desNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="dform">
+      <label>Running design<input id="dfD" list="desList2" value="${esc(r.design || '')}"></label>
+      <label>Running since<input id="dfS" type="date" value="${r.since || ''}"></label>
+      <label>Next design <span class="muted">(optional)</span><input id="dfN" list="desList2" value="${esc(r.next_design || '')}"></label>
+      <label>Next design starts on<input id="dfF" type="date" value="${r.next_from || ''}"></label>
+      <label style="grid-column:1/-1">Note <span class="muted">(optional)</span><input id="dfO" value="${esc(r.note || '')}" placeholder="e.g. waiting for beam, customer order no."></label>
+    </div>
+    <div class="row" style="margin-top:16px"><button class="btn primary" id="dfSave">Save</button>${r.next_design ? `<button class="btn" id="dfClr">Remove next design</button>` : ''}</div>`);
+  $('#dfSave').onclick = async () => {
+    const v = { design: $('#dfD').value, since: $('#dfS').value, next_design: $('#dfN').value, next_from: $('#dfF').value, note: $('#dfO').value };
+    if (r.design && v.design.trim() && v.design.trim() !== r.design) v.history = [...(r.history || []), { design: r.design, from: r.since || null, to: v.since || todayISO() }].slice(-30);
+    try { await saveDesignRow(m, v); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast(`M${m} saved`); render(); } catch (e) { toast('Save failed: ' + e.message); }
+  };
+  if ($('#dfClr')) $('#dfClr').onclick = async () => { try { await saveDesignRow(m, { next_design: null, next_from: null }); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast('Next design removed'); render(); } catch (e) { toast('Failed: ' + e.message); } };
+}
+async function startNextDesign(m) {
+  const r = DES()[m] || {}; if (!r.next_design) return;
+  const start = r.next_from && r.next_from <= todayISO() ? r.next_from : todayISO();
+  if (!await confirmBox({ title: `Start ${r.next_design} on M${m}?`, html: `<b>${esc(r.next_design)}</b> becomes the running design from <b>${fmtDate(start)}</b>.${r.design ? `<br><span class="muted">${esc(r.design)} moves to this machine's history.</span>` : ''}`, ok: 'Yes, start it' })) return;
+  try {
+    await saveDesignRow(m, { design: r.next_design, since: start, next_design: null, next_from: null, history: r.design ? [...(r.history || []), { design: r.design, from: r.since || null, to: start }].slice(-30) : (r.history || []) });
+    toast(`M${m} now running ${r.next_design}`); render();
+  } catch (e) { toast('Failed: ' + e.message); }
+}
+function showDesHistory(m) {
+  const h = (DES()[m] || {}).history || [];
+  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">M${m} · earlier designs</h1><button class="btn sm" data-close>Close</button></div>
+    <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Design</th><th>From</th><th>To</th><th class="n">Days</th></tr></thead><tbody>
+    ${h.slice().reverse().map(x => `<tr><td><b>${esc(x.design)}</b></td><td>${x.from ? fmtDate(x.from) : '–'}</td><td>${x.to ? fmtDate(x.to) : '–'}</td><td class="n">${x.from && x.to ? Math.round((new Date(x.to) - new Date(x.from)) / 864e5) : '–'}</td></tr>`).join('')}</tbody></table></div>`);
+}
+
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !demoMode && SB && SESSION && S.loadedAt && Date.now() - S.loadedAt > 3 * 60 * 1000 && !S.pending && !S.effPending && !(S.prodPending && S.prodPending.status === 'review') && !document.querySelector('.modal-bg')) loadAll();
+  if (document.visibilityState === 'visible' && !demoMode && SB && SESSION && S.loadedAt && Date.now() - S.loadedAt > 3 * 60 * 1000 && !S.pending && !S.effPending && !S.desBulk && !document.querySelector('.modal-bg') && !(S.prodPending && S.prodPending.status === 'review') && !document.querySelector('.modal-bg')) loadAll();
 });
 addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(render, 150); });
 route();
