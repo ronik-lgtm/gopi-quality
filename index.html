@@ -210,6 +210,7 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .pieleg{flex:1;min-width:300px;border-collapse:collapse;font-size:14px}.pieleg td{padding:10px 8px;border-bottom:1px solid var(--line)}.pieleg td.n{text-align:right;white-space:nowrap}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 tr.tot td{font-weight:600;background:#F8FAFC}
+.dwall{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.dwall .mcard .mt{align-items:flex-start;gap:6px}
 .dform{display:grid;grid-template-columns:1fr 1fr;gap:14px}.dform label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--char)}
 .pill.n{background:#F1F5F9;color:var(--char);font-weight:600}.btn.ghost{border-color:transparent;background:transparent;color:var(--brand)}
 .cmp{margin:0 0 12px}.cmp .ct{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-bottom:4px}.cmp .ctrk{height:10px;background:#F1F5F9;border-radius:5px;overflow:hidden}.cmp .ctrk i{display:block;height:100%;border-radius:5px}.cmp .cm{font-size:12px;color:var(--mut);margin-top:3px}
@@ -305,6 +306,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#2563EB;box-shado
   <section id="v-daily"></section>
   <section id="v-trends" class="hidden"></section>
   <section id="v-mq" class="hidden"></section>
+  <section id="v-dno" class="hidden"></section>
   <section id="v-eff" class="hidden"></section>
   <section id="v-link" class="hidden"></section>
   <section id="v-designs" class="hidden"></section>
@@ -345,7 +347,7 @@ const DEFAULT_COLS = [
   ['silai', 260, 290], ['line', 290, 325], ['total', 325, 365], ['mtr', 365, 400]
 ];
 const REMARK_X0 = 399;
-const HEADER_REF = { MAC: 109, MTR: 378 }; // header word right edges in the reference print
+const HEADER_REF = { MAC: 109, MTR: 378, TP: 196.7 }; // header word right edges in the reference print
 
 const DATE_RE = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/;
 function toISO(d, m, y) {
@@ -354,6 +356,17 @@ function toISO(d, m, y) {
 }
 
 // items: [{str, x0, x1, y, page}] in PDF points, y measured downward or upward (only grouping matters)
+// position of one word inside header tokens (tokens may hold several words, e.g. "FAULT SILAI")
+function hdrWord(toks, re, near) {
+  for (const t of toks) {
+    if (near && (t.page !== near.page || Math.abs(t.y - near.y) > 4)) continue;
+    const s = t.str, cw = (t.x1 - t.x0) / s.length, rx = /\S+/g; let m;
+    while ((m = rx.exec(s))) if (re.test(m[0].toUpperCase())) return { page: t.page, y: t.y, x0: t.x0 + m.index * cw, x1: t.x0 + (m.index + m[0].length) * cw };
+  }
+  return null;
+}
+// design numbers written slightly differently ("D JERSEY 8.5" / "D JERSEY 8.50") count as one design
+const designKey = s => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/\d+\.\d+/g, n => String(parseFloat(n)));
 function parsePdfItems(items) {
   // split items that pdf.js may have merged (e.g. "19/11/2026   1") by whitespace with estimated x
   const toks = [];
@@ -374,13 +387,24 @@ function parsePdfItems(items) {
   // calibrate from header if present
   let scale = 1, shift = 0;
   const mac = toks.find(t => t.str.toUpperCase() === 'MAC');
-  const mtr = toks.find(t => t.str.toUpperCase() === 'MTR' && mac && t.page === mac.page && Math.abs(t.y - mac.y) < 4);
+  const mtr = toks.find(t => t.str.toUpperCase() === 'MTR' && mac && t.page === mac.page && Math.abs(t.y - mac.y) < 4) || (mac && hdrWord(toks, /^MTR$/, mac));
   if (mac && mtr) {
     scale = (mtr.x1 - mac.x1) / (HEADER_REF.MTR - HEADER_REF.MAC);
     shift = mac.x1 - HEADER_REF.MAC * scale;
   }
-  const cols = DEFAULT_COLS.map(([k, a, b]) => [k, a * scale + shift, b * scale + shift]);
-  const remX = REMARK_X0 * scale + shift;
+  let cols = DEFAULT_COLS.map(([k, a, b]) => [k, a * scale + shift, b * scale + shift]);
+  let remX = REMARK_X0 * scale + shift, dateMax = 80 * scale + shift, desZone = null;
+  // Newer reports have a DESIGN NO column between TAKA NO and TP: place DATE/MAC/TAKA from the MAC heading
+  // and TP…MTR + REMARK from the TP and MTR headings; whatever sits in between is the design number.
+  const des = mac && (hdrWord(toks, /^DESIGN$/, mac) || hdrWord(toks, /^D\.?NO\.?$|^DNO$/, mac));
+  if (des && mtr) {
+    const tp = hdrWord(toks, /^TP$/, mac);
+    const sc = tp ? (mtr.x1 - tp.x1) / (HEADER_REF.MTR - HEADER_REF.TP) : (mtr.x1 - mac.x1) / (HEADER_REF.MTR - HEADER_REF.MAC + (des.x1 - des.x0) * 1.6);
+    const s1 = mac.x1 - HEADER_REF.MAC * sc, s2 = mtr.x1 - HEADER_REF.MTR * sc;
+    cols = DEFAULT_COLS.map(([k, a, b]) => { const sh = k === 'mac' || k === 'taka' ? s1 : s2; return [k, a * sc + sh, b * sc + sh]; });
+    remX = REMARK_X0 * sc + s2; dateMax = 80 * sc + s1;
+    desZone = [185 * sc + s1, 185 * sc + s2];
+  }
 
   // group into lines
   const lines = new Map();
@@ -399,11 +423,18 @@ function parsePdfItems(items) {
   for (const L of ordered) {
     const first = L[0];
     const dm = first.str.match(DATE_RE);
-    if (!dm || first.x0 > 80 * scale + shift) continue;
+    if (!dm || first.x0 > dateMax) continue;
     const r = { date: toISO(dm[1], dm[2], dm[3]), mac: null, taka: '', tp: 0, fault: 0, silai: 0, line: 0, total: null, mtr: 0, remark: '' };
-    const rem = [];
+    const rem = [], dz = [];
     for (const t of L.slice(1)) {
       if (t.x0 >= remX - 1) { rem.push(t.str); continue; }
+      if (desZone && t.x1 <= desZone[1] + 3) {
+        // left of TP: first number = MAC, second number = TAKA, everything else = design number
+        const isNum = /^\d+$/.test(t.str);
+        if (isNum && r.mac == null && !dz.length && t.x1 <= desZone[0]) { r.mac = +t.str; continue; }
+        if (isNum && !r.taka && !dz.length && t.x1 <= desZone[0] + 3) { r.taka = t.str; continue; }
+        dz.push(t.str); continue;
+      }
       const c = cols.find(([, a, b]) => t.x1 > a && t.x1 <= b);
       if (!c) { rem.push(t.str); continue; }
       const k = c[0];
@@ -411,6 +442,7 @@ function parsePdfItems(items) {
       else { const v = parseFloat(t.str.replace(/,/g, '')); if (!isNaN(v)) r[k] = v; }
     }
     r.remark = rem.join(' ').replace(/\s+/g, ' ').trim();
+    if (desZone) r.design = dz.join(' ').replace(/\s+/g, ' ').trim();
     finalizeRow(r, warnings);
     if (r.mac != null) rows.push(r);
   }
@@ -460,7 +492,8 @@ function parseSheetRows(aoa) {
     if (cells.some(c => c === 'MAC' || c === 'MACHINE') && cells.some(c => c.includes('TAKA'))) {
       hdr = i; map = {};
       cells.forEach((c, j) => {
-        if (c === 'DATE') map.date = j;
+        if (c.includes('DESIGN') || c === 'D NO' || c === 'D.NO' || c === 'DNO' || c === 'D NO.') map.design = j;
+        else if (c === 'DATE') map.date = j;
         else if (c === 'MAC' || c === 'MACHINE') map.mac = j;
         else if (c.includes('TAKA')) map.taka = j;
         else if (c === 'TP') map.tp = j;
@@ -489,6 +522,7 @@ function parseSheetRows(aoa) {
     const num = k => { const v = parseFloat(String(a[map[k]] ?? '').replace(/,/g, '')); return isNaN(v) ? 0 : v; };
     const r = { date: iso, mac, taka: String(a[map.taka] ?? '').trim(), tp: num('tp'), fault: num('fault'), silai: num('silai'), line: num('line'),
       total: map.total != null && a[map.total] !== '' && a[map.total] != null ? num('total') : null, mtr: num('mtr'), remark: String(a[map.remark] ?? '').trim() };
+    if (map.design != null) r.design = String(a[map.design] ?? '').trim();
     finalizeRow(r, warnings);
     rows.push(r);
   }
@@ -609,7 +643,7 @@ const FACTORIES = {
 // STOP = stop lines (same thing as Factory 1's STOP LINE column), NOT TP. Factory 2's TOTAL = FAULT + SILAI (stop lines not counted).
 // values left-aligned under each header word. Header repeats on every page.
 const HDR_ALIAS = [[/^DATE$/, 'date'], [/^MAC/, 'mac'], [/^TAKA/, 'taka'], [/^FAULT$/, 'fault'], [/^SILAI$/, 'silai'], [/^TP$/, 'tp'], [/^(STOP|LINE|STOP ?LINE)$/, 'line'],
-  [/^TOTAL$/, 'total'], [/^(METER|METRE|MTR)S?$/, 'mtr'], [/^CUTS?$/, 'cut'], [/^REMARKS?$/, 'remark'], [/^CHECKER$/, 'checker']];
+  [/^TOTAL$/, 'total'], [/^(METER|METRE|MTR)S?$/, 'mtr'], [/^CUTS?$/, 'cut'], [/^REMARKS?$/, 'remark'], [/^CHECKER$/, 'checker'], [/^(DESIGN|D\.?NO\.?|DNO)$/, 'design']];
 function parseHeaderPdfItems(items) {
   const toks = items.filter(t => t.str && t.str.trim()).flatMap(it => {
     const s = it.str; if (!/\S\s+\S/.test(s)) return [{ ...it, str: s.trim() }];
@@ -633,18 +667,19 @@ function parseHeaderPdfItems(items) {
     if (!cols) continue;
     const dm = L.t[0].str.match(DATE_RE); if (!dm) continue;
     const r = { date: toISO(dm[1], dm[2], dm[3]), mac: null, taka: '', tp: 0, fault: 0, silai: 0, line: 0, total: null, mtr: 0, remark: '', cutCol: null, checker: '' };
-    const rem = [], chk = [];
+    const rem = [], chk = [], dsn = [];
     for (const t of L.t.slice(1)) {
       let c = null; for (const cc of cols) if (t.x0 >= cc.x - 4) c = cc; // last column whose start is left of the token
       if (!c) continue;
       if (c.k === 'remark') { rem.push(t.str); continue; }
       if (c.k === 'checker') { chk.push(t.str); continue; }
+      if (c.k === 'design') { dsn.push(t.str); continue; }
       if (c.k === 'taka') { r.taka = t.str; continue; }
       if (c.k === 'date') continue;
       const v = parseFloat(t.str.replace(/,/g, '')); if (isNaN(v)) { rem.push(t.str); continue; }
       if (c.k === 'cut') r.cutCol = v; else r[c.k] = v;
     }
-    r.remark = rem.join(' '); r.checker = chk.join(' ');
+    r.remark = rem.join(' '); r.checker = chk.join(' '); if (dsn.length) r.design = dsn.join(' ');
     if (r.mac == null) continue;
     finalizeRow(r, warnings);
     if (r.cutCol) { r.cutM = r.cutCol; r.cuts = Math.max(r.cuts, 1); }
@@ -800,7 +835,7 @@ function effLossTags(text) {
   const codes = {}; for (const m of t.matchAll(/\b([A-Z])\s*-\s*(\d+)\b/g)) codes[m[1]] = (codes[m[1]] || 0) + +m[2];
   return { tags, codes };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { parseEffPdfItems, effMachineDay, effLossTags, effGrade, EFFG, SHIFT_MIN, EFF_TAGS });
+if (typeof module !== 'undefined') Object.assign(module.exports, { designKey, parsePdfItems, parseHeaderPdfItems, parseSheetRows, parseEffPdfItems, effMachineDay, effLossTags, effGrade, EFFG, SHIFT_MIN, EFF_TAGS });
 
 </script>
 <script>
@@ -814,7 +849,7 @@ const shortDate = iso => { const [y, m, d] = iso.split('-'); return `${d}/${m}`;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._t); t._t = setTimeout(() => t.style.display = 'none', 2600); }
 
 // compact storage: rolls as arrays [mac, taka, tp/stop, fault, silai, line, total, mtr, remark, cut metres (F2), checker (F2)]
-const packRoll = r => { const a = [r.mac, r.taka, r.tp, r.fault, r.silai, r.line, r.total, r.mtr, r.remark]; if (r.cutCol != null || r.checker) a.push(r.cutCol ?? null, r.checker || ''); return a; };
+const packRoll = r => { const a = [r.mac, r.taka, r.tp, r.fault, r.silai, r.line, r.total, r.mtr, r.remark]; if (r.cutCol != null || r.checker || r.design) a.push(r.cutCol ?? null, r.checker || ''); if (r.design) a.push(r.design); return a; };
 function unpackRoll(a, date, f) {
   const r = { date, mac: a[0], taka: a[1], tp: a[2], fault: a[3], silai: a[4], line: a[5], total: a[6], mtr: a[7], remark: a[8] || '' };
   // Factory 2 reports have no TP column; their STOP column is stop lines. Uploads made before 25 Nov stored STOP in the TP slot — read it as stop lines.
@@ -822,6 +857,7 @@ function unpackRoll(a, date, f) {
   Object.assign(r, parseRemark(r.remark));
   if (a[9] != null && a[9] !== '') { r.cutCol = +a[9]; if (r.cutCol > 0) { r.cutM = r.cutCol; r.cuts = Math.max(r.cuts, 1); } }
   r.checker = a[10] || '';
+  r.design = a[11] || '';
   return r;
 }
 // data for both factories; S.days always points at the factory on screen
@@ -874,7 +910,7 @@ async function initStore() {
   const { data: prof } = await SB.from('profiles').select('id,name,role,email').eq('id', SESSION.user.id).maybeSingle();
   PROFILE = prof;
   $('#signout').style.display = ''; $('#signout').onclick = () => SB.auth.signOut();
-  if (!PROFILE || PROFILE.role === 'blocked') { S.loaded = true; setConn('warn', `Your login (${SESSION.user.email}) has no access yet. Ask the admin to set your role in the yarn tracker (Masters → Users).`); ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).innerHTML = ''); return; }
+  if (!PROFILE || PROFILE.role === 'blocked') { S.loaded = true; setConn('warn', `Your login (${SESSION.user.email}) has no access yet. Ask the admin to set your role in the yarn tracker (Masters → Users).`); ['daily', 'trends', 'mq', 'dno', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).innerHTML = ''); return; }
   isAdmin = PROFILE.role === 'admin';
   if (!isAdmin) { const { data: acc } = await SB.from('quality_access').select('factories').eq('user_id', SESSION.user.id).maybeSingle(); S.myFactories = (acc && acc.factories || []).map(Number); }
   const rl = isAdmin ? 'Admin' : S.myFactories.length ? 'Uploads ' + S.myFactories.map(f => 'F' + f).join(' + ') : 'View only';
@@ -1002,9 +1038,9 @@ function hideTip() { tip.style.display = 'none'; }
 document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(e, t.getAttribute('data-tip')); else hideTip(); });
 
 // ===================== router =====================
-const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', designs: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', mq: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
+const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', dno: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', designs: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', mq: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
 function renderNav() {
-  const items = [['daily', 'Daily report'], ['trends', 'Trends'], ['mq', 'Monthly quality'], ['eff', 'Efficiency'], ['link', 'Quality vs efficiency'], ['designs', 'Running designs'], ['machine', 'Machine history']];
+  const items = [['daily', 'Daily report'], ['trends', 'Trends'], ['mq', 'Monthly quality'], ['dno', 'Design quality'], ['eff', 'Efficiency'], ['link', 'Quality vs efficiency'], ['designs', 'Running designs'], ['machine', 'Machine history']];
   if (canW()) items.push(['upload', 'Upload checking'], ['production', 'Production'], ['effup', 'Upload efficiency']);
   items.push(['history', 'History']);
   if (isAdmin) items.push(['access', 'Access']);
@@ -1012,11 +1048,11 @@ function renderNav() {
 }
 function route() {
   const h = (location.hash || '#daily').slice(1);
-  S.view = ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].includes(h) ? h : 'daily';
+  S.view = ['daily', 'trends', 'mq', 'dno', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].includes(h) ? h : 'daily';
   if ((S.view === 'upload' || S.view === 'production' || S.view === 'effup') && !canW() && S.loaded) S.view = 'daily';
   if (S.view === 'access' && !isAdmin) S.view = 'daily';
   renderNav();
-  ['daily', 'trends', 'mq', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).classList.toggle('hidden', v !== S.view));
+  ['daily', 'trends', 'mq', 'dno', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].forEach(v => $('#v-' + v).classList.toggle('hidden', v !== S.view));
   render();
 }
 addEventListener('hashchange', route);
@@ -1026,6 +1062,7 @@ function render() {
   else if (S.view === 'trends') renderTrends();
   else if (S.view === 'eff') renderEff();
   else if (S.view === 'link') renderLink();
+  else if (S.view === 'dno') renderDno();
   else if (S.view === 'designs') renderDesigns();
   else if (S.view === 'mq') renderMQ();
   else if (S.view === 'effup') renderEffUpload();
@@ -1156,7 +1193,7 @@ function openTaka(date, m, taka) {
   if (r.hol) notes.push('<b>Hole</b> marked on this taka.');
   showModal(`
     <div class="row" style="justify-content:space-between;margin-bottom:4px"><h1 style="margin:0">Taka #${esc(r.taka)}</h1><div class="row"><button class="btn sm" onclick="openMachine(${m},'day','${date}')">‹ Machine ${m}</button><button class="btn sm" data-close>Close</button></div></div>
-    <div class="sub" style="margin-bottom:12px">Machine ${m} · checked ${fmtDate(date)}${r.checker ? ' by ' + esc(r.checker) : ''}</div>
+    <div class="sub" style="margin-bottom:12px">Machine ${m}${r.design ? ` · design <b>${esc(r.design)}</b>` : ''} · checked ${fmtDate(date)}${r.checker ? ' by ' + esc(r.checker) : ''}</div>
     <div class="mcard ${g}" style="cursor:default"><div class="mt"><span class="pc">${fmt(f, 1)}<small>faults per 100 m</small></span><span class="st">${gradeWord(g)}</span></div>
       <div class="zbar" style="height:10px">${(() => { const mx = Math.max(GRADE.redMin * 1.5, f * 1.05); return `<i style="flex:${GRADE.greenMax / mx};background:${ZONE.green}"></i><i style="flex:${(GRADE.redMin - GRADE.greenMax) / mx};background:${ZONE.orange}"></i><i style="flex:${(mx - GRADE.redMin) / mx};background:${ZONE.red}"></i>`; })()}</div>
       <div class="ms">Scale: green up to ${GRADE.greenMax} · orange ${GRADE.greenMax}–${GRADE.redMin} · red ${GRADE.redMin}+</div></div>
@@ -1829,8 +1866,13 @@ function quickOn(n) { return !!S.rep && S.rep.quick === n; }
 function repQuick(n) { const cd = checkedDates(); if (!cd.length) return; const to = cd[cd.length - 1]; const d = new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (n - 1)); S.rep.from = d.toISOString().slice(0, 10); S.rep.to = to; S.rep.quick = n; render(); }
 function repFileName(ext) { const R = S.rep, ms = repMacs(); const who = ms.length === MACS().length ? 'all-machines' : ms.length <= 4 ? ms.map(m => 'M' + m).join('-') : ms.length + '-machines'; return `F${S.factory}-${who}-${R.from}_to_${R.to}.${ext}`; }
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
-function reportColumns() {
-  // same columns as the factory's own checking report
+function reportColumns(rolls) {
+  // same columns as the factory's own checking report (+ DESIGN NO once reports carry it)
+  const cols = reportColumnsBase();
+  if ((rolls || []).some(r => r.design)) { const i = cols.findIndex(c => /^TAKA/.test(c[0])); cols.splice(i + 1, 0, ['DESIGN NO', 64, r => r.design || '']); const rm = cols.find(c => c[0] === 'REMARK'); rm[1] = Math.max(80, rm[1] - 50); }
+  return cols;
+}
+function reportColumnsBase() {
   return S.factory === 2
     ? [['DATE', 52, r => ddmmyyyy(r.date)], ['MAC', 26, r => r.mac, 'c'], ['TAKA', 38, r => r.taka, 'c'], ['FAULT', 34, r => r.fault || '', 'c'], ['SILAI', 34, r => r.silai || '', 'c'], ['STOP', 32, r => r.line || '', 'c'], ['TOTAL', 36, r => r.total, 'c', 'grade'], ['METER', 38, r => r.mtr, 'c'], ['cut', 28, r => r.cutCol || '', 'c'], ['REMARK', 120, r => r.remark], ['CHECKER', 62, r => r.checker]]
     : [['DATE', 54, r => ddmmyyyy(r.date)], ['MAC', 28, r => r.mac, 'c'], ['TAKA NO', 44, r => r.taka, 'c'], ['TP', 26, r => r.tp || '', 'c'], ['FAULT', 34, r => r.fault, 'c'], ['SILAI', 32, r => r.silai || '', 'c'], ['STOP LINE', 42, r => r.line || '', 'c'], ['TOTAL FAULT', 54, r => r.total, 'c', 'grade'], ['MTR', 36, r => r.mtr, 'c'], ['REMARK', 162, r => r.remark]];
@@ -1852,7 +1894,7 @@ async function buildReportPdf() {
   const doc = await PDFDocument.create();
   const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
   const W = 595.28, H = 841.89, M = 20, RH = 14.5, FS = 7.6;
-  const cols = reportColumns(); const tw = cols.reduce((a, c) => a + c[1], 0); const scale = (W - 2 * M) / tw; cols.forEach(c => c[1] *= scale);
+  const cols = reportColumns(D.rolls); const tw = cols.reduce((a, c) => a + c[1], 0); const scale = (W - 2 * M) / tw; cols.forEach(c => c[1] *= scale);
   const clean = v => String(v ?? '').replace(/[^\x20-\x7E]/g, ' ');
   const fit = (txt, w, f, sz) => { txt = clean(txt); if (f.widthOfTextAtSize(txt, sz) <= w) return txt; while (txt.length > 1 && f.widthOfTextAtSize(txt + '…'.replace('…', '..'), sz) > w) txt = txt.slice(0, -1); return txt + '..'; };
   const GREY = rgb(0.85, 0.85, 0.85), LINE = rgb(0.55, 0.55, 0.55), INK = rgb(0, 0, 0);
@@ -1983,7 +2025,7 @@ async function buildReportPdf() {
 async function downloadReportXlsx() {
   try {
     if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
-    const R = S.rep, D = reportData(); const cols = reportColumns();
+    const R = S.rep, D = reportData(); const cols = reportColumns(D.rolls);
     const rows = D.rolls.slice().sort((a, b) => a.mac - b.mac || a.date.localeCompare(b.date));
     const aoa = [[`GOPI KNITTS - ROLL CHECKING REPORT - ${FNAME().toUpperCase()}`], [`${repLabel()}, ${ddmmyyyy(R.from)} to ${ddmmyyyy(R.to)}`], [],
       cols.map(c => c[0]).concat(['PER 100 M', 'GRADE'])];
@@ -2762,6 +2804,95 @@ function showDesHistory(m) {
   showModal(`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">M${m} · earlier designs</h1><button class="btn sm" data-close>Close</button></div>
     <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Design</th><th>From</th><th>To</th><th class="n">Days</th></tr></thead><tbody>
     ${h.slice().reverse().map(x => `<tr><td><b>${esc(x.design)}</b></td><td>${x.from ? fmtDate(x.from) : '–'}</td><td>${x.to ? fmtDate(x.to) : '–'}</td><td class="n">${x.from && x.to ? Math.round((new Date(x.to) - new Date(x.from)) / 864e5) : '–'}</td></tr>`).join('')}</tbody></table></div>`);
+}
+
+
+// ===================== DESIGN-WISE QUALITY (D.No from the checking report) =====================
+S.dnoV = { days: 30, sort: 'takas', detail: false };
+function dnoRange() {
+  const ds = sortedDates().filter(d => S.days[d].rolls.length); if (!ds.length) return null;
+  const to = ds[ds.length - 1];
+  if (S.dnoV.days === 'all') return { from: ds[0], to, prevFrom: null, prevTo: null };
+  const from = addDays(to, -(S.dnoV.days - 1));
+  return { from, to, prevFrom: addDays(from, -S.dnoV.days), prevTo: addDays(from, -1) };
+}
+function dnoGroups(from, to) {
+  const g = {}; let without = 0;
+  for (const d of sortedDates()) {
+    if (d < from || d > to) continue;
+    for (const r of S.days[d].rolls) {
+      if (!r.design) { without++; continue; }
+      const k = designKey(r.design), x = g[k] ||= { k, names: {}, rolls: [], days: new Set(), macs: new Set() };
+      x.names[r.design] = (x.names[r.design] || 0) + 1; x.rolls.push(r); x.days.add(r.date); x.macs.add(r.mac);
+    }
+  }
+  for (const x of Object.values(g)) { x.name = Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0]; x.t = dayTotals(x.rolls); x.st = machineStatus(x.t); }
+  return { g, without };
+}
+const gbar = t => `<div class="gbar" data-tip="${t.green} green · ${t.orange} orange · ${t.red} red">${['green', 'orange', 'red'].map(k => t[k] ? `<i style="flex:${t[k]};background:${ZONE[k]}"></i>` : '').join('')}</div>`;
+function renderDno() {
+  const el = $('#v-dno');
+  if (!S.loaded) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  const R = dnoRange();
+  const quick = `<div class="quick">${[[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], ['all', 'All']].map(([v, l]) => `<button class="${S.dnoV.days === v ? 'on' : ''}" onclick="S.dnoV.days=${typeof v === 'number' ? v : "'all'"};render()">${l}</button>`).join('')}</div>`;
+  const head = `<div class="pagehead"><div><div class="sub">${FNAME()} · by DESIGN NO in the checking report</div><h1>Design quality</h1></div>${quick}</div>`;
+  if (!R) { el.innerHTML = head + `<div class="card empty"><b>No checking reports yet</b></div>`; return; }
+  const { g, without } = dnoGroups(R.from, R.to), prev = R.prevFrom ? dnoGroups(R.prevFrom, R.prevTo).g : {};
+  const D = Object.values(g);
+  const per = `${fmtDate(R.from)} – ${fmtDate(R.to)}`;
+  if (!D.length) { el.innerHTML = head + `<div class="card empty"><b>No design numbers in ${per}</b>Design-wise tracking starts from the reports that have the <b>DESIGN NO</b> column. Upload the new report and it fills in automatically.${without ? `<br><br><span class="muted">${without} takas in this period were uploaded before design numbers were added.</span>` : ''}</div>`; return; }
+  const sorters = { takas: (a, b) => b.t.takas - a.t.takas, worst: (a, b) => b.t.f100 - a.t.f100, best: (a, b) => a.t.f100 - b.t.f100, name: (a, b) => a.name.localeCompare(b.name) };
+  D.sort(sorters[S.dnoV.sort] || sorters.takas);
+  const all = dayTotals(D.flatMap(x => x.rolls));
+  const ranked = D.filter(x => x.t.takas >= 3).sort((a, b) => a.t.f100 - b.t.f100);
+  const prob = D.filter(x => x.st === 'red').sort((a, b) => b.t.redPct - a.t.redPct);
+  const card = x => { const p = prev[x.k];
+    return `<button class="mcard ${x.st}" onclick="openDno('${encodeURIComponent(x.k)}')"><div class="mt"><b style="font-size:14px;white-space:normal;text-align:left">${esc(x.name)}</b><span class="st">${STAT_WORD[x.st]}</span></div>
+      <div class="pc">${fmt(x.t.f100, 2)}<small>faults / 100 m</small></div>${gbar(x.t)}
+      <div class="ms">${x.t.takas} taka${x.t.takas > 1 ? 's' : ''} · ${fmt(x.t.mtr)} m${x.t.red ? ` · <b style="color:var(--bad)">${x.t.red} second</b>` : ''}</div>
+      <div class="ms">M${[...x.macs].sort((a, b) => a - b).join(', M')}${p ? ` · ${chg(x.t.f100, p.t.f100)}` : ''}</div></button>`; };
+  el.innerHTML = head + `
+  <p class="headline"><b>${D.length}</b> designs checked in ${per}: <b>${fmt(all.takas)}</b> takas, <b style="color:${ZONE.green}">${fmt(all.greenPct, 0)}%</b> green, <b style="color:${ZONE.red}">${all.red}</b> second quality.${without ? ` <span class="muted">(${without} older takas without a design number are not counted.)</span>` : ''}</p>
+  <div class="bigy">
+    <div class="bigc"><div class="l">Cleanest design</div><div class="v" style="font-size:26px">${ranked.length ? esc(ranked[0].name) : '–'}</div><div class="s">${ranked.length ? `${fmt(ranked[0].t.f100, 2)} faults / 100 m · ${ranked[0].t.takas} takas` : 'needs 3+ takas of a design'}</div></div>
+    <div class="bigc"><div class="l">Most faulty design</div><div class="v" style="font-size:26px">${ranked.length > 1 ? esc(ranked[ranked.length - 1].name) : '–'}</div><div class="s">${ranked.length > 1 ? `${fmt(ranked[ranked.length - 1].t.f100, 2)} faults / 100 m · ${ranked[ranked.length - 1].t.red} second` : 'needs 2+ designs with 3+ takas'}</div></div>
+    <div class="bigc"><div class="l">Designs with a problem</div><div class="v">${prob.length}<span> of ${D.length}</span></div><div class="s">${prob.length ? prob.slice(0, 3).map(x => esc(x.name)).join(', ') + (prob.length > 3 ? '…' : '') : '10%+ second quality: none'}</div></div>
+  </div>
+  <div class="card" style="margin:14px 0"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Every design</h2>
+    <div class="seg">${[['takas', 'Most takas'], ['worst', 'Worst first'], ['best', 'Best first'], ['name', 'A–Z']].map(([k, l]) => `<button class="${S.dnoV.sort === k ? 'on' : ''}" onclick="S.dnoV.sort='${k}';render()">${l}</button>`).join('')}</div></div>
+    <div class="legend" style="margin:0 0 10px"><span><i style="background:${ZONE.green}"></i>Good</span><span><i style="background:${ZONE.orange}"></i>Watch</span><span><i style="background:${ZONE.red}"></i>Problem (10%+ second)</span>${R.prevFrom ? `<span style="margin-left:auto">▲▼ = faults / 100 m vs the ${S.dnoV.days} days before</span>` : ''}</div>
+    <div class="wall dwall">${D.map(card).join('')}</div></div>
+  <div class="toggle"><button class="btn" onclick="S.dnoV.detail=!S.dnoV.detail;render()">${S.dnoV.detail ? 'Hide table ▴' : 'Show table ▾'}</button></div>
+  ${S.dnoV.detail ? `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Design</th><th>Gradation</th><th class="n">Takas</th><th class="n">Metres</th><th class="n">Green</th><th class="n">Faults / 100 m</th><th class="n">Second</th><th class="n">Taarcut cuts / 10 takas</th><th class="n">Days</th><th>Machines</th>${R.prevFrom ? '<th class="n">vs before</th>' : ''}</tr></thead><tbody>
+    ${D.map(x => `<tr class="click" onclick="openDno('${encodeURIComponent(x.k)}')"><td><b>${esc(x.name)}</b></td><td style="min-width:120px">${gbar(x.t)}</td><td class="n">${x.t.takas}</td><td class="n">${fmt(x.t.mtr)}</td><td class="n">${fmt(x.t.greenPct, 0)}%</td><td class="n">${zPill(x.t.f100)}</td><td class="n">${x.t.red ? `<b style="color:var(--bad)">${x.t.red}</b>` : '0'}</td><td class="n">${fmt(x.t.cuts / x.t.takas * 10, 1)}</td><td class="n">${x.days.size}</td><td class="muted">M${[...x.macs].sort((a, b) => a - b).join(', M')}</td>${R.prevFrom ? `<td class="n">${prev[x.k] ? chg(x.t.f100, prev[x.k].t.f100) : '<span class="muted">new</span>'}</td>` : ''}</tr>`).join('')}
+    </tbody></table></div></div>` : ''}`;
+}
+function openDno(enc) {
+  const k = decodeURIComponent(enc), R = dnoRange(); if (!R) return;
+  const x = dnoGroups(R.from, R.to).g[k]; if (!x) return;
+  const ms = machineStats(x.rolls), macs = [...x.macs].sort((a, b) => a - b);
+  const days = [...x.days].sort();
+  const worst = x.rolls.slice().sort((a, b) => takaF100(b) - takaF100(a)).slice(0, 8);
+  // whole history of this design (all dates), month by month
+  const allR = []; for (const d of sortedDates()) for (const r of S.days[d].rolls) if (r.design && designKey(r.design) === k) allR.push(r);
+  const byM = {}; allR.forEach(r => (byM[r.date.slice(0, 7)] ||= []).push(r));
+  const months = Object.keys(byM).sort();
+  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:4px"><h1 style="margin:0">${esc(x.name)}</h1><button class="btn sm" data-close>Close</button></div>
+    <div class="sub" style="margin-bottom:12px">${fmtDate(R.from)} – ${fmtDate(R.to)} · ${Object.keys(x.names).length > 1 ? 'written as ' + Object.keys(x.names).map(esc).join(' / ') : ''}</div>
+    <div class="facts">
+      <div><div class="l">Faults / 100 m</div><div class="v" style="color:${ZONE[gradeOf(x.t.f100)]}">${fmt(x.t.f100, 2)}</div></div>
+      <div><div class="l">Takas</div><div class="v">${x.t.takas}</div><div class="sub">${fmt(x.t.mtr)} m</div></div>
+      <div><div class="l">Green</div><div class="v">${fmt(x.t.greenPct, 0)}%</div><div class="sub">${x.t.green} takas</div></div>
+      <div><div class="l">Second quality</div><div class="v" style="color:${x.t.red ? 'var(--bad)' : ''}">${x.t.red}</div><div class="sub">${fmt(x.t.redM)} m</div></div></div>
+    <div style="margin:4px 0 14px">${gbar(x.t)}</div>
+    <div class="sub" style="margin:-6px 0 14px">Faults ${fmt(x.t.fault / x.t.mtr * 100, 2)} · silai ${fmt(x.t.silai / x.t.mtr * 100, 2)}${x.t.line ? ` · stop lines ${fmt(x.t.line / x.t.mtr * 100, 2)}` : ''} per 100 m · taarcut ${fmt(x.t.cuts / x.t.takas * 10, 1)} cuts per 10 takas${x.t.loding ? ` · ${x.t.loding} takas with loding` : ''}</div>
+    <h2>Machine-wise</h2><div class="sub" style="margin-bottom:6px">Same design on different machines — a big gap points at the machine, not the design.</div>
+    <div class="tbl-wrap" style="max-height:none;margin-bottom:14px"><table><thead><tr><th>Mac</th><th>Gradation</th><th class="n">Takas</th><th class="n">Faults / 100 m</th><th class="n">Second</th></tr></thead><tbody>
+    ${macs.map(m => { const s = ms[m]; return `<tr class="click" onclick="openMachine(${m},'trend')"><td><b>M${m}</b></td><td style="min-width:120px">${gbar(s)}</td><td class="n">${s.takas}</td><td class="n">${zPill(s.f100)}</td><td class="n">${s.red || 0}</td></tr>`; }).join('')}</tbody></table></div>
+    <h2>Day by day</h2><div class="tbl-wrap" style="max-height:260px;margin-bottom:14px"><table><thead><tr><th>Checked</th><th>Gradation</th><th class="n">Takas</th><th class="n">Faults / 100 m</th><th class="n">Second</th></tr></thead><tbody>
+    ${days.slice().reverse().map(d => { const t = dayTotals(x.rolls.filter(r => r.date === d)); return `<tr><td>${fmtDate(d)}</td><td style="min-width:120px">${gbar(t)}</td><td class="n">${t.takas}</td><td class="n">${zPill(t.f100)}</td><td class="n">${t.red}</td></tr>`; }).join('')}</tbody></table></div>
+    ${months.length > 1 ? `<h2>Month by month (all data)</h2><div class="tbl-wrap" style="max-height:none;margin-bottom:14px"><table><thead><tr><th>Month</th><th>Gradation</th><th class="n">Takas</th><th class="n">Faults / 100 m</th><th class="n">Second</th></tr></thead><tbody>${months.map(m => { const t = dayTotals(byM[m]); return `<tr><td>${monthName(m)}</td><td style="min-width:120px">${gbar(t)}</td><td class="n">${t.takas}</td><td class="n">${zPill(t.f100)}</td><td class="n">${t.red}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+    <h2>Worst takas</h2><div class="attn">${worst.map(r => `<div class="go" onclick="openTaka('${r.date}',${r.mac},'${esc(String(r.taka))}')"><b style="color:${ZONE[gradeOf(takaF100(r))]}">#${esc(String(r.taka))}</b><span>M${r.mac} · ${shortDate(r.date)} · ${fmt(takaF100(r), 1)} faults / 100 m${r.remark ? ' · ' + esc(r.remark) : ''}</span></div>`).join('')}</div>`);
 }
 
 
