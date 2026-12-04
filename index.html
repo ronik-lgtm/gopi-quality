@@ -1466,6 +1466,7 @@ async function handleFile(file) {
     const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
     const res = isPdf ? await readPdf(file) : await readSheet(file);
     if (!res.rows.length) throw new Error(res.warnings[0] || 'No taka rows found in this file. Is it the roll checking report?');
+    res.warnings = res.warnings.concat(rowChecks(res.rows));
     const byDate = {}; for (const r of res.rows) (byDate[r.date] ||= []).push(r);
     S.pendingFormat = res.format || null;
     const dates = Object.keys(byDate).sort();
@@ -1602,6 +1603,21 @@ function dateProblems(dates) {
   return out;
 }
 // Same taka numbers already saved under a different date = probably the same report uploaded again under the wrong date.
+// checks on the takas themselves (all formats): spreadsheet errors in design, takas listed twice, takas already checked on an earlier day
+function rowChecks(rows) {
+  const w = [];
+  const err = rows.filter(r => r.design && /^#/.test(r.design.trim()));
+  err.forEach(r => { w.push(`M${r.mac} taka ${r.taka}: design shows "${r.design}" (a formula error in the Excel sheet) — saved without a design.`); r.design = ''; });
+  const seen = {}, dup = [];
+  for (const r of rows) { const k = r.date + ':' + r.mac + ':' + r.taka; if (seen[k]) dup.push(r); seen[k] = 1; }
+  dup.forEach(r => w.push(`M${r.mac} taka ${r.taka} is listed twice on ${shortD(r.date)} — check if one should be a different taka number.`));
+  const earlier = [];
+  for (const r of rows) {
+    for (const d of sortedDates()) { if (d >= r.date) break; const x = S.days[d].rolls.find(q => q.mac === r.mac && String(q.taka) === String(r.taka)); if (x) { earlier.push(`M${r.mac} #${r.taka} (${shortD(d)})`); break; } }
+  }
+  if (earlier.length && earlier.length < rows.length * 0.3) w.push(`${earlier.length} taka${earlier.length > 1 ? 's were' : ' was'} already checked on an earlier day: ${earlier.slice(0, 8).join(', ')}${earlier.length > 8 ? '…' : ''}. Re-check, or a wrong taka number?`);
+  return w;
+}
 function repeatedTakas(date, rows) {
   const keys = new Set(rows.map(r => r.mac + ':' + r.taka)); if (keys.size < 5) return null;
   let best = null;
@@ -2841,7 +2857,7 @@ function renderDno() {
   const D = Object.values(g);
   const per = `${fmtDate(R.from)} – ${fmtDate(R.to)}`;
   if (!D.length) { el.innerHTML = head + `<div class="card empty"><b>No design numbers in ${per}</b>Design-wise tracking starts from the reports that have the <b>DESIGN NO</b> column. Upload the new report and it fills in automatically.${without ? `<br><br><span class="muted">${without} takas in this period were uploaded before design numbers were added.</span>` : ''}</div>`; return; }
-  const sorters = { takas: (a, b) => b.t.takas - a.t.takas, worst: (a, b) => b.t.f100 - a.t.f100, best: (a, b) => a.t.f100 - b.t.f100, name: (a, b) => a.name.localeCompare(b.name) };
+  const sorters = { stop: (a, b) => b.t.line / b.t.mtr - a.t.line / a.t.mtr, takas: (a, b) => b.t.takas - a.t.takas, worst: (a, b) => b.t.f100 - a.t.f100, best: (a, b) => a.t.f100 - b.t.f100, name: (a, b) => a.name.localeCompare(b.name) };
   D.sort(sorters[S.dnoV.sort] || sorters.takas);
   const all = dayTotals(D.flatMap(x => x.rolls));
   const ranked = D.filter(x => x.t.takas >= 3).sort((a, b) => a.t.f100 - b.t.f100);
@@ -2849,7 +2865,7 @@ function renderDno() {
   const card = x => { const p = prev[x.k];
     return `<button class="mcard ${x.st}" onclick="openDno('${encodeURIComponent(x.k)}')"><div class="mt"><b style="font-size:14px;white-space:normal;text-align:left">${esc(x.name)}</b><span class="st">${STAT_WORD[x.st]}</span></div>
       <div class="pc">${fmt(x.t.f100, 2)}<small>faults / 100 m</small></div>${gbar(x.t)}
-      <div class="ms">${x.t.takas} taka${x.t.takas > 1 ? 's' : ''} · ${fmt(x.t.mtr)} m${x.t.red ? ` · <b style="color:var(--bad)">${x.t.red} second</b>` : ''}</div>
+      <div class="ms">${x.t.takas} taka${x.t.takas > 1 ? 's' : ''} · ${fmt(x.t.mtr)} m${x.t.red ? ` · <b style="color:var(--bad)">${x.t.red} second</b>` : ''}</div>${S.factory === 2 ? `<div class="ms">Stop lines <b style="color:${x.t.line / x.t.mtr * 100 >= 1.5 ? 'var(--bad)' : 'var(--char)'}">${fmt(x.t.line / x.t.mtr * 100, 2)}</b> / 100 m</div>` : ''}
       <div class="ms">M${[...x.macs].sort((a, b) => a - b).join(', M')}${p ? ` · ${chg(x.t.f100, p.t.f100)}` : ''}</div></button>`; };
   el.innerHTML = head + `
   <p class="headline"><b>${D.length}</b> designs checked in ${per}: <b>${fmt(all.takas)}</b> takas, <b style="color:${ZONE.green}">${fmt(all.greenPct, 0)}%</b> green, <b style="color:${ZONE.red}">${all.red}</b> second quality.${without ? ` <span class="muted">(${without} older takas without a design number are not counted.)</span>` : ''}</p>
@@ -2859,12 +2875,12 @@ function renderDno() {
     <div class="bigc"><div class="l">Designs with a problem</div><div class="v">${prob.length}<span> of ${D.length}</span></div><div class="s">${prob.length ? prob.slice(0, 3).map(x => esc(x.name)).join(', ') + (prob.length > 3 ? '…' : '') : '10%+ second quality: none'}</div></div>
   </div>
   <div class="card" style="margin:14px 0"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Every design</h2>
-    <div class="seg">${[['takas', 'Most takas'], ['worst', 'Worst first'], ['best', 'Best first'], ['name', 'A–Z']].map(([k, l]) => `<button class="${S.dnoV.sort === k ? 'on' : ''}" onclick="S.dnoV.sort='${k}';render()">${l}</button>`).join('')}</div></div>
-    <div class="legend" style="margin:0 0 10px"><span><i style="background:${ZONE.green}"></i>Good</span><span><i style="background:${ZONE.orange}"></i>Watch</span><span><i style="background:${ZONE.red}"></i>Problem (10%+ second)</span>${R.prevFrom ? `<span style="margin-left:auto">▲▼ = faults / 100 m vs the ${S.dnoV.days} days before</span>` : ''}</div>
+    <div class="seg">${[['takas', 'Most takas'], ['worst', 'Worst first'], ['best', 'Best first']].concat(S.factory === 2 ? [['stop', 'Most stop lines']] : []).concat([['name', 'A–Z']]).map(([k, l]) => `<button class="${S.dnoV.sort === k ? 'on' : ''}" onclick="S.dnoV.sort='${k}';render()">${l}</button>`).join('')}</div></div>
+    <div class="legend" style="margin:0 0 10px"><span><i style="background:${ZONE.green}"></i>Good</span><span><i style="background:${ZONE.orange}"></i>Watch</span><span><i style="background:${ZONE.red}"></i>Problem (10%+ second)</span>${S.factory === 2 ? '<span>Stop lines shown separately — not counted in the grade</span>' : ''}${R.prevFrom ? `<span style="margin-left:auto">▲▼ = faults / 100 m vs the ${S.dnoV.days} days before</span>` : ''}</div>
     <div class="wall dwall">${D.map(card).join('')}</div></div>
   <div class="toggle"><button class="btn" onclick="S.dnoV.detail=!S.dnoV.detail;render()">${S.dnoV.detail ? 'Hide table ▴' : 'Show table ▾'}</button></div>
-  ${S.dnoV.detail ? `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Design</th><th>Gradation</th><th class="n">Takas</th><th class="n">Metres</th><th class="n">Green</th><th class="n">Faults / 100 m</th><th class="n">Second</th><th class="n">Taarcut cuts / 10 takas</th><th class="n">Days</th><th>Machines</th>${R.prevFrom ? '<th class="n">vs before</th>' : ''}</tr></thead><tbody>
-    ${D.map(x => `<tr class="click" onclick="openDno('${encodeURIComponent(x.k)}')"><td><b>${esc(x.name)}</b></td><td style="min-width:120px">${gbar(x.t)}</td><td class="n">${x.t.takas}</td><td class="n">${fmt(x.t.mtr)}</td><td class="n">${fmt(x.t.greenPct, 0)}%</td><td class="n">${zPill(x.t.f100)}</td><td class="n">${x.t.red ? `<b style="color:var(--bad)">${x.t.red}</b>` : '0'}</td><td class="n">${fmt(x.t.cuts / x.t.takas * 10, 1)}</td><td class="n">${x.days.size}</td><td class="muted">M${[...x.macs].sort((a, b) => a - b).join(', M')}</td>${R.prevFrom ? `<td class="n">${prev[x.k] ? chg(x.t.f100, prev[x.k].t.f100) : '<span class="muted">new</span>'}</td>` : ''}</tr>`).join('')}
+  ${S.dnoV.detail ? `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Design</th><th>Gradation</th><th class="n">Takas</th><th class="n">Metres</th><th class="n">Green</th><th class="n">Faults / 100 m</th><th class="n">Second</th>${S.factory === 2 ? '<th class="n">Stop lines / 100 m</th>' : ''}<th class="n">Taarcut cuts / 10 takas</th><th class="n">Days</th><th>Machines</th>${R.prevFrom ? '<th class="n">vs before</th>' : ''}</tr></thead><tbody>
+    ${D.map(x => `<tr class="click" onclick="openDno('${encodeURIComponent(x.k)}')"><td><b>${esc(x.name)}</b></td><td style="min-width:120px">${gbar(x.t)}</td><td class="n">${x.t.takas}</td><td class="n">${fmt(x.t.mtr)}</td><td class="n">${fmt(x.t.greenPct, 0)}%</td><td class="n">${zPill(x.t.f100)}</td><td class="n">${x.t.red ? `<b style="color:var(--bad)">${x.t.red}</b>` : '0'}</td>${S.factory === 2 ? `<td class="n">${fmt(x.t.line / x.t.mtr * 100, 2)}</td>` : ''}<td class="n">${fmt(x.t.cuts / x.t.takas * 10, 1)}</td><td class="n">${x.days.size}</td><td class="muted">M${[...x.macs].sort((a, b) => a - b).join(', M')}</td>${R.prevFrom ? `<td class="n">${prev[x.k] ? chg(x.t.f100, prev[x.k].t.f100) : '<span class="muted">new</span>'}</td>` : ''}</tr>`).join('')}
     </tbody></table></div></div>` : ''}`;
 }
 function openDno(enc) {
