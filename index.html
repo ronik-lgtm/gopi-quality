@@ -211,6 +211,14 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 tr.tot td{font-weight:600;background:#F8FAFC}
 .dwall{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.dwall .mcard .mt{align-items:flex-start;gap:6px}
+.dlab{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--char)}.dlab input{font-size:16px}
+.cdwhen{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;flex-wrap:wrap}.cdwhen>span{color:var(--mut)}.cdwhen a{font-size:13px;color:var(--brand)}
+.dcards{display:none}
+.dc{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px;box-shadow:var(--shadow)}
+.dch{display:flex;gap:12px;align-items:baseline}.dch>b{font-size:15px;min-width:42px}.dcd{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.dcn{margin-top:6px;font-size:13.5px;background:#F8FAFC;border-radius:8px;padding:6px 10px}
+.dcb{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:720px){.dtable{display:none}.dcards{display:block}.dform{grid-template-columns:1fr}}
 .dform{display:grid;grid-template-columns:1fr 1fr;gap:14px}.dform label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--char)}
 .pill.n{background:#F1F5F9;color:var(--char);font-weight:600}.btn.ghost{border-color:transparent;background:transparent;color:var(--brand)}
 .cmp{margin:0 0 12px}.cmp .ct{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-bottom:4px}.cmp .ctrk{height:10px;background:#F1F5F9;border-radius:5px;overflow:hidden}.cmp .ctrk i{display:block;height:100%;border-radius:5px}.cmp .cm{font-size:12px;color:var(--mut);margin-top:3px}
@@ -2758,16 +2766,24 @@ function renderDesigns() {
   el.innerHTML = head + `
   <p class="headline">${filled} of ${all.length} machines have a running design.${nexts.length ? ` <b>${nexts.length}</b> design change${nexts.length > 1 ? 's' : ''} planned${due.length ? `, <b style="color:var(--warn)">${due.length} due now</b>` : ''}.` : ''}</p>
   ${!filled && ed ? `<div class="card empty" style="margin-bottom:14px"><b>Start by filling all machines</b>One screen, one box per machine.<br><br><button class="btn primary" onclick="startDesBulk()">Fill all machines</button></div>` : ''}
-  <div class="card"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Mac</th><th>Running design</th><th>Running since</th><th>Next design</th><th>Starts</th><th></th></tr></thead><tbody>
+  <div class="card dtable"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Mac</th><th>Running design</th><th>Running since</th><th>Next design</th><th>Starts</th><th></th></tr></thead><tbody>
   ${all.map(m => { const r = D[m] || {}; const rd = runDays(r.since);
     return `<tr><td><b>M${m}</b></td>
       <td>${r.design ? `<b style="font-size:15px">${esc(r.design)}</b>` : '<span class="muted">—</span>'}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}</td>
-      <td>${r.since ? `${fmtDate(r.since)}<div class="sub">${rd} day${rd === 1 ? '' : 's'}</div>` : '<span class="muted">—</span>'}</td>
+      <td>${r.since ? `${fmtDate(r.since)}<div class="sub">${rd === 0 ? 'started today' : rd + ' day' + (rd === 1 ? '' : 's')}</div>` : '<span class="muted">—</span>'}</td>
       <td>${r.next_design ? `<span class="pill n" style="font-size:13px">${esc(r.next_design)}</span>` : '<span class="muted">—</span>'}</td>
       <td>${r.next_design ? (r.next_from ? `${fmtDate(r.next_from)}<div class="sub">${dueTxt(r.next_from)}</div>` : '<span class="muted">date not set</span>') : ''}</td>
-      <td style="text-align:right;white-space:nowrap">${ed ? `${r.next_design ? `<button class="btn sm primary" onclick="startNextDesign(${m})">Start next ▶</button> ` : ''}<button class="btn sm" onclick="editDesign(${m})">Edit</button>` : ''}${(r.history || []).length ? ` <button class="btn sm ghost" onclick="showDesHistory(${m})">History</button>` : ''}</td></tr>`; }).join('')}
+      <td style="text-align:right;white-space:nowrap">${desBtns(m, r, ed)}</td></tr>`; }).join('')}
   </tbody></table></div></div>
+  <div class="dcards">${all.map(m => { const r = D[m] || {}; const rd = runDays(r.since);
+    return `<div class="dc"><div class="dch"><b>M${m}</b><span class="dcd">${r.design ? esc(r.design) : '<span class="muted">—</span>'}</span></div>
+      ${r.since ? `<div class="sub">since ${fmtDate(r.since)} · ${rd === 0 ? 'started today' : rd + ' day' + (rd === 1 ? '' : 's')}</div>` : ''}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}
+      ${r.next_design ? `<div class="dcn">Next: <b>${esc(r.next_design)}</b>${r.next_from ? ` · ${fmtDate(r.next_from)} (${dueTxt(r.next_from)})` : ''}</div>` : ''}
+      <div class="dcb">${desBtns(m, r, ed)}</div></div>`; }).join('')}</div>
   ${ed ? '' : '<div class="sub" style="margin-top:8px">View only.</div>'}`;
+}
+function desBtns(m, r, ed) {
+  return `${ed ? `${r.next_design ? `<button class="btn sm primary" onclick="startNextDesign(${m})">Start next ▶</button> ` : ''}<button class="btn sm${r.next_design ? '' : ' primary'}" onclick="changeDesign(${m})">Change design</button> <button class="btn sm" onclick="editDesign(${m})">Edit</button>` : ''}${(r.history || []).length ? ` <button class="btn sm ghost" onclick="showDesHistory(${m})">History</button>` : ''}`;
 }
 function desNames() { const s = new Set(); for (const f in S.desData) for (const r of Object.values(S.desData[f])) { if (r.design) s.add(r.design); if (r.next_design) s.add(r.next_design); (r.history || []).forEach(h => h.design && s.add(h.design)); } return [...s].sort(); }
 function startDesBulk() { S.desBulk = true; render(); }
@@ -2781,6 +2797,7 @@ async function saveDesBulk() {
       const same = ['design', 'since', 'next_design', 'next_from'].every(k => (v[k] || '').trim() === (o[k] || ''));
       if (same) continue;
       const patch = { ...v };
+      if ((v.design || '').trim() && (v.design || '').trim() !== (o.design || '') && (v.since || '') === (o.since || '')) patch.since = todayISO();
       if (o.design && (v.design || '').trim() !== o.design) patch.history = [...(o.history || []), { design: o.design, from: o.since || null, to: todayISO() }].slice(-30);
       await saveDesignRow(+m, patch); n++;
     }
@@ -2801,19 +2818,41 @@ function editDesign(m) {
     <div class="row" style="margin-top:16px"><button class="btn primary" id="dfSave">Save</button>${r.next_design ? `<button class="btn" id="dfClr">Remove next design</button>` : ''}</div>`);
   $('#dfSave').onclick = async () => {
     const v = { design: $('#dfD').value, since: $('#dfS').value, next_design: $('#dfN').value, next_from: $('#dfF').value, note: $('#dfO').value };
+    if (v.design.trim() && v.design.trim() !== (r.design || '') && v.since === (r.since || '')) v.since = todayISO();
     if (r.design && v.design.trim() && v.design.trim() !== r.design) v.history = [...(r.history || []), { design: r.design, from: r.since || null, to: v.since || todayISO() }].slice(-30);
     try { await saveDesignRow(m, v); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast(`M${m} saved`); render(); } catch (e) { toast('Save failed: ' + e.message); }
   };
   if ($('#dfClr')) $('#dfClr').onclick = async () => { try { await saveDesignRow(m, { next_design: null, next_from: null }); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast('Next design removed'); render(); } catch (e) { toast('Failed: ' + e.message); } };
 }
-async function startNextDesign(m) {
-  const r = DES()[m] || {}; if (!r.next_design) return;
-  const start = r.next_from && r.next_from <= todayISO() ? r.next_from : todayISO();
-  if (!await confirmBox({ title: `Start ${r.next_design} on M${m}?`, html: `<b>${esc(r.next_design)}</b> becomes the running design from <b>${fmtDate(start)}</b>.${r.design ? `<br><span class="muted">${esc(r.design)} moves to this machine's history.</span>` : ''}`, ok: 'Yes, start it' })) return;
-  try {
-    await saveDesignRow(m, { design: r.next_design, since: start, next_design: null, next_from: null, history: r.design ? [...(r.history || []), { design: r.design, from: r.since || null, to: start }].slice(-30) : (r.history || []) });
-    toast(`M${m} now running ${r.next_design}`); render();
-  } catch (e) { toast('Failed: ' + e.message); }
+function startNextDesign(m) { changeDesign(m, true); }
+function changeDesign(m, useNext) {
+  const r = DES()[m] || {}, today = todayISO();
+  const pre = useNext ? r.next_design : '';
+  const planned = useNext && r.next_from && r.next_from < today ? r.next_from : null;   // a planned date already passed → offer it
+  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:4px"><h1 style="margin:0">Change design · M${m}</h1><button class="btn sm" data-close>Close</button></div>
+    <div class="sub" style="margin-bottom:14px">Running now: <b>${esc(r.design || '—')}</b>${r.since ? ` since ${fmtDate(r.since)}` : ''}</div>
+    <datalist id="desList3">${desNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <label class="dlab">New design<input id="cdD" list="desList3" value="${esc(pre || '')}" placeholder="Type the design no." autocomplete="off"></label>
+    <div class="cdwhen"><span>Started</span><b id="cdTxt">Today, ${fmtDate(today)}</b><a href="javascript:void 0" id="cdMore">Earlier date?</a></div>
+    <div id="cdPick" class="hidden" style="margin-top:8px">
+      <div class="quick"><button data-d="${addDays(today, -1)}">Yesterday</button><button data-d="${addDays(today, -2)}">2 days ago</button>${planned ? `<button data-d="${planned}">Planned date (${shortD(planned)})</button>` : ''}<input type="date" id="cdDate" max="${today}" value="${today}" style="padding:7px 10px;min-width:150px"></div>
+    </div>
+    ${r.design ? `<div class="sub" style="margin-top:12px">${esc(r.design)} moves to this machine's history, ending on the start date.</div>` : ''}
+    <div class="row" style="margin-top:16px"><button class="btn primary" id="cdSave">Start design</button><button class="btn" data-close>Cancel</button></div>`);
+  let start = today;
+  const set = d => { start = d; $('#cdTxt').textContent = (d === today ? 'Today, ' : d === addDays(today, -1) ? 'Yesterday, ' : '') + fmtDate(d); $('#cdDate').value = d; document.querySelectorAll('#cdPick .quick button').forEach(b => b.classList.toggle('on', b.dataset.d === d)); };
+  $('#cdMore').onclick = () => { $('#cdPick').classList.toggle('hidden'); };
+  document.querySelectorAll('#cdPick .quick button').forEach(b => b.onclick = () => set(b.dataset.d));
+  $('#cdDate').onchange = e => { const d = e.target.value; if (!d) return; if (d > today) { toast('Start date cannot be in the future — use "Next design" for planned changes.'); set(today); return; } set(d); };
+  if (!pre) setTimeout(() => $('#cdD') && $('#cdD').focus(), 50);
+  $('#cdSave').onclick = async () => {
+    const nd = $('#cdD').value.trim(); if (!nd) { toast('Type the new design'); return; }
+    if (r.since && start < r.since && !await confirmBox({ title: 'Check the date', html: `${fmtDate(start)} is before ${esc(r.design)} started (${fmtDate(r.since)}). Save anyway?`, ok: 'Yes, save' })) return;
+    const clearNext = r.next_design && designKey(r.next_design) === designKey(nd);
+    const patch = { design: nd, since: start, history: r.design ? [...(r.history || []), { design: r.design, from: r.since || null, to: start }].slice(-30) : (r.history || []) };
+    if (clearNext) { patch.next_design = null; patch.next_from = null; }
+    try { await saveDesignRow(m, patch); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast(`M${m} now running ${nd}${start !== today ? ' from ' + shortD(start) : ''}`); render(); } catch (e) { toast('Failed: ' + e.message); }
+  };
 }
 function showDesHistory(m) {
   const h = (DES()[m] || {}).history || [];
