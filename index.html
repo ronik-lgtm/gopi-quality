@@ -210,6 +210,10 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .pieleg{flex:1;min-width:300px;border-collapse:collapse;font-size:14px}.pieleg td{padding:10px 8px;border-bottom:1px solid var(--line)}.pieleg td.n{text-align:right;white-space:nowrap}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 tr.tot td{font-weight:600;background:#F8FAFC}
+.uptabs{display:flex;gap:4px;background:#EEF2F7;border-radius:14px;padding:5px;margin:0 0 18px;max-width:560px}
+.uptabs a{flex:1;text-align:center;padding:10px 12px;border-radius:10px;color:var(--char);font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
+.uptabs a.on{background:var(--navy);color:#fff;box-shadow:0 2px 6px rgba(15,23,42,.18)}
+@media(max-width:720px){.uptabs{max-width:none}.uptabs a{padding:10px 6px;font-size:13.5px}}
 .dwall{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.dwall .mcard .mt{align-items:flex-start;gap:6px}
 .dlab{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--char)}.dlab input{font-size:16px}
 .cdwhen{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;flex-wrap:wrap}.cdwhen>span{color:var(--mut)}.cdwhen a{font-size:13px;color:var(--brand)}
@@ -311,6 +315,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#2563EB;box-shado
 <nav id="nav"></nav>
 <main id="main">
   <div id="conn" class="banner info">Connecting…</div>
+  <div id="upTabs" class="hidden"></div>
   <section id="v-daily"></section>
   <section id="v-trends" class="hidden"></section>
   <section id="v-mq" class="hidden"></section>
@@ -1046,16 +1051,27 @@ function hideTip() { tip.style.display = 'none'; }
 document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(e, t.getAttribute('data-tip')); else hideTip(); });
 
 // ===================== router =====================
-const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', dno: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', designs: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', mq: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
+const NAV_ICON = { daily: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', trends: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', dno: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', designs: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', uploads: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', mq: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', eff: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/>', machine: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', production: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', effup: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', access: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' };
+// one "Uploads" tab holding the three upload pages
+const UP_VIEWS = ['upload', 'production', 'effup'];
+const UP_NAMES = { upload: 'Checking report', production: 'Production', effup: 'Efficiency report' };
+function renderUpTabs() {
+  const el = $('#upTabs'), on = UP_VIEWS.includes(S.view);
+  el.classList.toggle('hidden', !on); if (!on) return;
+  try { localStorage.setItem('gk-qt-uptab', S.view); } catch (e) {}
+  el.innerHTML = `<div class="uptabs">${UP_VIEWS.map(v => `<a href="#${v}" class="${S.view === v ? 'on' : ''}">${UP_NAMES[v]}</a>`).join('')}</div>`;
+}
 function renderNav() {
-  const items = [['daily', 'Daily report'], ['trends', 'Trends'], ['mq', 'Monthly quality'], ['dno', 'Design quality'], ['eff', 'Efficiency'], ['link', 'Quality vs efficiency'], ['designs', 'Running designs'], ['machine', 'Machine history']];
-  if (canW()) items.push(['upload', 'Upload checking'], ['production', 'Production'], ['effup', 'Upload efficiency']);
+  const items = [['daily', 'Daily report']];
+  if (canW()) items.push(['uploads', 'Uploads']);
+  items.push(['trends', 'Trends'], ['mq', 'Monthly quality'], ['dno', 'Design quality'], ['eff', 'Efficiency'], ['link', 'Quality vs efficiency'], ['designs', 'Running designs'], ['machine', 'Machine history']);
   items.push(['history', 'History']);
   if (isAdmin) items.push(['access', 'Access']);
-  $('#nav').innerHTML = items.map(([k, n]) => `<a href="#${k}" data-v="${k}" class="${S.view === k ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[k] || ''}</svg>${n}</a>`).join('');
+  $('#nav').innerHTML = items.map(([k, n]) => `<a href="#${k}" data-v="${k}" class="${S.view === k || (k === 'uploads' && UP_VIEWS.includes(S.view)) ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[k] || ''}</svg>${n}</a>`).join('');
 }
 function route() {
-  const h = (location.hash || '#daily').slice(1);
+  let h = (location.hash || '#daily').slice(1);
+  if (h === 'uploads') { let last = 'upload'; try { last = localStorage.getItem('gk-qt-uptab') || 'upload'; } catch (e) {} h = UP_VIEWS.includes(last) ? last : 'upload'; history.replaceState(null, '', '#' + h); }
   S.view = ['daily', 'trends', 'mq', 'dno', 'eff', 'link', 'designs', 'effup', 'machine', 'reports', 'upload', 'production', 'history', 'access'].includes(h) ? h : 'daily';
   if ((S.view === 'upload' || S.view === 'production' || S.view === 'effup') && !canW() && S.loaded) S.view = 'daily';
   if (S.view === 'access' && !isAdmin) S.view = 'daily';
@@ -1066,6 +1082,7 @@ function route() {
 addEventListener('hashchange', route);
 
 function render() {
+  renderUpTabs();
   if (S.view === 'daily') renderDaily();
   else if (S.view === 'trends') renderTrends();
   else if (S.view === 'eff') renderEff();
