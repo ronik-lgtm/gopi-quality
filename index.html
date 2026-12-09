@@ -10,8 +10,8 @@
 <script src="config.js"></script>
 <script>(function(){var t;try{t=localStorage.getItem("gk-qt-theme")}catch(e){}if(t!=="light"&&t!=="dark")t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;})();</script>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--acc:#1d4ed8;--accbg:#eff6ff;--warn:#b45309;--warnbg:#fffbeb;--bad:#b91c1c;--badbg:#fef2f2;--ok:#047857;--okbg:#ecfdf5;--ser:#c2410c;--serbg:#fff7ed;
-  --accent:#1d4ed8;--critical:#b91c1c;--ink-2:#64748b;--ink-3:#94a3b8;--line-2:#e2e8f0;--surface:#fff;--surface-2:#f1f5f9;--good-ink:#047857}
+:root{--bg:#f4f5f7;--card:#fff;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--acc:#1d4ed8;--accbg:#eff6ff;--warn:#C2410C;--warnbg:#FFF3EB;--bad:#991B1B;--badbg:#fef2f2;--ok:#047857;--okbg:#ecfdf5;--ser:#c2410c;--serbg:#fff7ed;
+  --accent:#1d4ed8;--critical:#991B1B;--ink-2:#64748b;--ink-3:#94a3b8;--line-2:#e2e8f0;--surface:#fff;--surface-2:#f1f5f9;--good-ink:#047857}
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
 .num{font-variant-numeric:tabular-nums}
@@ -21,7 +21,7 @@ body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;b
 .brand small{opacity:.65;font-size:11px}
 .top .sp{flex:1}
 .chip{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.12);white-space:nowrap;color:#fff}
-.chip.warn{background:#f59e0b;color:#111}
+.chip.warn{background:#E8590C;color:#111}
 .chip.ok{background:rgba(16,185,129,.25)}
 .facsw{display:flex;background:rgba(255,255,255,.1);border-radius:999px;padding:3px;gap:2px}
 .facsw button{font:inherit;font-size:12px;font-weight:700;border:0;background:transparent;color:#cbd5e1;padding:5px 12px;border-radius:999px;cursor:pointer}
@@ -37,7 +37,7 @@ h1{font-size:20px;margin:4px 0 0}
 h2{font-size:16px;margin:0 0 10px}
 .sub,.muted{color:var(--mut)} .sub{font-size:12px}
 .banner{background:var(--accbg);border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
-.banner.warn{background:var(--warnbg);border-color:#fcd34d;color:#78350f}
+.banner.warn{background:var(--warnbg);border-color:#FDBA8C;color:#7C2D12}
 .banner.err{background:var(--badbg);border-color:#fca5a5;color:#7f1d1d}
 .banner a{color:inherit;font-weight:600}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -124,18 +124,18 @@ tfoot td{font-weight:700;background:#f8fafc;position:sticky;bottom:0}
 .big3 .t .n{font-size:30px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .big3 .t .n small{font-size:15px;font-weight:600;opacity:.8;margin-left:6px}
 .big3 .t .w{font-size:13px;font-weight:600;margin-top:2px}
-.t.g{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}.t.o{background:#fffbeb;border-color:#fcd34d;color:#92400e}.t.r{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
+.t.g{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}.t.o{background:#FFF3EB;border-color:#FDBA8C;color:#9A3412}.t.r{background:#fef2f2;border-color:#fca5a5;color:#7F1D1D}
 .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .mcard{border-radius:12px;padding:12px 13px;border:1px solid var(--line);border-left:6px solid #cbd5e1;background:#fff;cursor:pointer;text-align:left;font:inherit;color:var(--ink);display:flex;flex-direction:column;gap:6px;transition:transform .1s, box-shadow .1s}
 .mcard:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .mcard.green{background:#f0fdf4;border-color:#bbf7d0;border-left-color:#16a34a}
-.mcard.orange{background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b}
-.mcard.red{background:#fef2f2;border-color:#fecaca;border-left-color:#dc2626}
+.mcard.orange{background:#FFF3EB;border-color:#FDCBA8;border-left-color:#E8590C}
+.mcard.red{background:#fef2f2;border-color:#fecaca;border-left-color:#B3151E}
 .mcard.none{background:#f8fafc;color:var(--mut);cursor:default}
 .mcard .mt{display:flex;justify-content:space-between;align-items:center}
 .mcard .mt b{font-size:17px}
 .mcard .st{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
-.mcard.green .st{color:#15803d}.mcard.orange .st{color:#b45309}.mcard.red .st{color:#b91c1c}
+.mcard.green .st{color:#15803d}.mcard.orange .st{color:#C2410C}.mcard.red .st{color:#991B1B}
 .mcard .pc{font-size:24px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .mcard .pc small{font-size:12px;font-weight:600;color:var(--mut);margin-left:3px}
 .zbar{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;background:#e2e8f0}
@@ -173,7 +173,7 @@ tfoot td{font-weight:700;background:#f8fafc;position:sticky;bottom:0}
 .attn div.go::after{content:'›';margin-left:auto;color:var(--mut);font-size:18px;line-height:1}
 .tk{display:inline-block;padding:1px 8px;margin:0 2px;border-radius:6px;background:var(--badbg);color:var(--bad);font-weight:700;border:1px solid #fecaca;cursor:pointer;font:inherit;font-size:13px}
 .tk:hover{background:#fee2e2;border-color:#f87171}
-.tk.o{background:var(--warnbg);color:var(--warn);border-color:#fde68a}
+.tk.o{background:var(--warnbg);color:var(--warn);border-color:#FDCBA8}
 .tk.g{background:var(--okbg);color:var(--ok);border-color:#a7f3d0}
 tr.tkrow{cursor:pointer} tr.tkrow:hover td{background:#f8fafc}
 .seq{display:flex;flex-wrap:wrap;gap:4px}
@@ -194,8 +194,8 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .effk .t .w{font-size:13px;color:var(--mut);font-weight:500;margin-top:4px}
 .effk .t .x{font-size:12px;color:var(--mut)}
 .effk .t.egreen::before,.effk .t.eorange::before,.effk .t.ered::before{content:'';position:absolute;left:0;right:0;top:0;height:4px}
-.effk .t.egreen::before{background:#16a34a}.effk .t.eorange::before{background:#f59e0b}.effk .t.ered::before{background:#dc2626}
-.effk .t.egreen .n{color:#15803d}.effk .t.eorange .n{color:#b45309}.effk .t.ered .n{color:#b91c1c}
+.effk .t.egreen::before{background:#16a34a}.effk .t.eorange::before{background:#E8590C}.effk .t.ered::before{background:#B3151E}
+.effk .t.egreen .n{color:#15803d}.effk .t.eorange .n{color:#C2410C}.effk .t.ered .n{color:#991B1B}
 @media(max-width:820px){.effk{grid-template-columns:1fr 1fr}}
 .ubar{height:6px;background:#E2E8F0;border-radius:3px;overflow:hidden}
 .ubar i{display:block;height:100%;border-radius:3px}
@@ -238,7 +238,7 @@ tr.tot td{font-weight:600;background:#F8FAFC}
 /* ===== theme: same look as the Yarn Stock Tracker ===== */
 :root{--bg:#F3F5F9;--card:#fff;--ink:#0F172A;--char:#334155;--mut:#64748B;--line:#E5E9F0;--navy:#0F172A;--navy2:#1E293B;--brand:#A20013;
   --acc:#0F172A;--accbg:#EEF2F7;--accent:#2563EB;--ink-2:#64748B;--line-2:#E5E9F0;
-  --ok:#15803D;--okbg:#ECFDF3;--warn:#B45309;--warnbg:#FFFBEB;--bad:#B91C1C;--badbg:#FEF2F2;--shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.04)}
+  --ok:#15803D;--okbg:#ECFDF3;--warn:#C2410C;--warnbg:#FFF3EB;--bad:#991B1B;--badbg:#FEF2F2;--shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.04)}
 body{font-size:14.5px;letter-spacing:-.003em;-webkit-font-smoothing:antialiased}
 a{color:var(--brand)}
 .top{height:68px;padding:0 28px;background:#fff;color:var(--ink);border-bottom:0}
@@ -287,7 +287,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#2563EB;box-shado
 .seg button.on{background:var(--navy);color:#fff;font-weight:600;box-shadow:0 2px 6px rgba(15,23,42,.18)}
 .banner{background:#F8FAFC;border:1px solid var(--line);color:var(--char);border-radius:12px;padding:12px 16px}
 .banner b{color:var(--ink)}
-.banner.warn{background:#FFFBEB;border-color:#FDE68A;color:#78350F}
+.banner.warn{background:#FFF3EB;border-color:#FDE68A;color:#7C2D12}
 .banner.err{background:#FEF2F2;border-color:#FECACA;color:#7F1D1D}
 .pill{border-radius:999px;padding:2px 10px;font-size:12px}
 .drop{border-radius:16px;border-color:#D5DBE5}
@@ -314,8 +314,8 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:#2563EB;box-shado
   --ink:#0B1220;--ink-2:#3A4556;--char:#3A4556;--mut:#6B7587;--ink-3:#9AA3B2;
   --line:#E7EAEF;--line-2:#E7EAEF;--line-strong:#D4DAE2;
   --navy:#0F172A;--navy2:#1E293B;--on-navy:#FFFFFF;--acc:#0F172A;--accbg:#EEF1F5;--accent:#2563EB;--focus:rgba(37,99,235,.18);
-  --ok:#15803D;--okbg:#EAF7EF;--okline:#BBE5CA;--warn:#B45309;--warnbg:#FEF6E7;--warnline:#F6D79A;--bad:#B91C1C;--badbg:#FDEEEE;--badline:#F5C2C2;--ser:#C2410C;--serbg:#FFF4EC;
-  --tint-g:#F1FAF4;--tint-o:#FFF9EE;--tint-r:#FEF4F4;--tint-n:#F7F8FA;
+  --ok:#15803D;--okbg:#EAF7EF;--okline:#BBE5CA;--warn:#C2410C;--warnbg:#FFF1E8;--warnline:#F9C9A8;--bad:#991B1B;--badbg:#FDEEEE;--badline:#F5C2C2;--ser:#C2410C;--serbg:#FFF4EC;
+  --tint-g:#F1FAF4;--tint-o:#FFF3E6;--tint-r:#FCEFF0;--tint-n:#F7F8FA;
   --head:rgba(255,255,255,.82);--shadow:0 1px 2px rgba(16,24,40,.04);--shadow-lg:0 12px 32px rgba(16,24,40,.12);
   --radius:16px;color-scheme:light}
 html[data-theme=dark]{
@@ -323,8 +323,8 @@ html[data-theme=dark]{
   --ink:#E8ECF3;--ink-2:#B7C0CE;--char:#B7C0CE;--mut:#8792A5;--ink-3:#5F6A7D;
   --line:#1F2837;--line-2:#1F2837;--line-strong:#2C3748;
   --navy:#E8ECF3;--navy2:#FFFFFF;--on-navy:#0A0E15;--acc:#E8ECF3;--accbg:#1C2535;--accent:#60A5FA;--focus:rgba(96,165,250,.25);
-  --ok:#4ADE80;--okbg:rgba(34,197,94,.12);--okline:rgba(74,222,128,.3);--warn:#FBBF24;--warnbg:rgba(245,158,11,.12);--warnline:rgba(251,191,36,.3);--bad:#F87171;--badbg:rgba(239,68,68,.12);--badline:rgba(248,113,113,.3);--ser:#FB923C;--serbg:rgba(249,115,22,.12);
-  --tint-g:rgba(34,197,94,.07);--tint-o:rgba(245,158,11,.07);--tint-r:rgba(239,68,68,.08);--tint-n:#131A27;
+  --ok:#4ADE80;--okbg:rgba(34,197,94,.12);--okline:rgba(74,222,128,.3);--warn:#FB923C;--warnbg:rgba(232,89,12,.12);--warnline:rgba(251,146,60,.3);--bad:#F87171;--badbg:rgba(239,68,68,.12);--badline:rgba(248,113,113,.3);--ser:#FB923C;--serbg:rgba(249,115,22,.12);
+  --tint-g:rgba(34,197,94,.07);--tint-o:rgba(232,89,12,.07);--tint-r:rgba(239,68,68,.08);--tint-n:#131A27;
   --head:rgba(10,14,21,.8);--shadow:none;--shadow-lg:0 16px 40px rgba(0,0,0,.5);color-scheme:dark}
 html{background:var(--bg)}
 body{background:var(--bg);color:var(--ink);font-size:14.5px;letter-spacing:-.006em;transition:background .2s,color .2s}
@@ -395,8 +395,8 @@ tfoot td,tr.tot td{background:var(--surface-2)}
 .qchip.none{background:var(--surface-2);color:var(--mut)}
 .mcard{background:var(--card);border-color:var(--line);color:var(--ink)}
 .mcard.green{background:var(--tint-g);border-color:var(--okline);border-left-color:#16a34a}
-.mcard.orange{background:var(--tint-o);border-color:var(--warnline);border-left-color:#f59e0b}
-.mcard.red{background:var(--tint-r);border-color:var(--badline);border-left-color:#dc2626}
+.mcard.orange{background:var(--tint-o);border-color:var(--warnline);border-left-color:#E8590C}
+.mcard.red{background:var(--tint-r);border-color:var(--badline);border-left-color:#B3151E}
 .mcard.none{background:var(--tint-n);color:var(--mut)}
 .mcard:hover{box-shadow:var(--shadow-lg)}
 .t.g{background:var(--tint-g);border-color:var(--okline);color:var(--ok)}
@@ -1283,7 +1283,7 @@ function backlog(upTo) {
 }
 
 // ===================== grading zones =====================
-const ZONE = { green: '#16a34a', orange: '#f59e0b', red: '#dc2626' };
+const ZONE = { green: '#16a34a', orange: '#E8590C', red: '#B3151E' };
 const ZONE_LABEL = { green: 'Green', orange: 'Orange', red: 'Red · 2nd' };
 const zPill = (v, d = 2) => { const g = gradeOf(v); if (!g) return '–'; const cls = { green: 'good', orange: 'warning', red: 'critical' }[g]; return `<span class="pill ${cls}">${fmt(v, d)}</span>`; };
 const zoneBar = t => { const n = t.green + t.orange + t.red || 1; return `<div style="display:flex;gap:2px;height:8px;margin-top:6px;border-radius:4px;overflow:hidden">${['green', 'orange', 'red'].map(k => t[k] ? `<i style="flex:${t[k] / n};background:${ZONE[k]}" data-tip="${ZONE_LABEL[k]}: ${t[k]} takas (${fmt(t[k] / n * 100, 0)}%)"></i>` : '').join('')}</div>`; };
@@ -1450,7 +1450,7 @@ function renderTrends() {
   <p class="headline">${bad.length ? `<b style="color:var(--bad)">${bad.length} machine${bad.length > 1 ? 's' : ''} in problem</b> (M${bad.join(', M')})` : '<b style="color:var(--ok)">No machine in problem</b>'}${watch.length ? ` · <b style="color:var(--warn)">${watch.length} to watch</b> (M${watch.join(', M')})` : ''} · ${pct(T.green, T.takas)}% of all takas good.${hasP ? ` · <b>${T.takas}</b> of <b>${pTot}</b> takas checked.` : ''}</p>
   ${hasP && prodDays.length < ds.length ? `<div class="sub" style="margin:-6px 0 10px">Production not entered for ${ds.filter(x => !prodDays.includes(x)).map(x => fmtDate(x).replace(/, \d{4}$/, '')).join(', ')} — "produced" counts only the other days.</div>` : ''}
   <div class="card" style="margin-bottom:14px"><h2>Each machine — click for details</h2>${simpleLegend}
-    <div class="sub" style="margin:-4px 0 10px">Machine colour: <b style="color:#15803d">Good</b> = no second-quality taka and ${MSTAT.greenMinPct}%+ good · <b style="color:#b91c1c">Problem</b> = ${MSTAT.redMinPct}%+ second quality · <b style="color:#b45309">Watch</b> = in between. Small boxes = each day.</div>
+    <div class="sub" style="margin:-4px 0 10px">Machine colour: <b style="color:#15803d">Good</b> = no second-quality taka and ${MSTAT.greenMinPct}%+ good · <b style="color:#991B1B">Problem</b> = ${MSTAT.redMinPct}%+ second quality · <b style="color:#C2410C">Watch</b> = in between. Small boxes = each day.</div>
     <div class="wall">${MACS().map(m => mcard(m, MS[m], MS[m] ? dayChips(m) : '', `openMachine(${m},'trend')`, hasP ? (PB[m] || 0) : null, macDesigns(ds.flatMap(x => S.days[x].rolls), m))).join('')}</div></div>
   ${trendDayCard(per)}
   <div class="toggle"><button class="btn" onclick="S.showTDetail=!S.showTDetail;render()">${S.showTDetail ? 'Hide detailed numbers ▴' : 'Show detailed numbers ▾'}</button></div>
@@ -2238,8 +2238,8 @@ async function buildReportPdf() {
   const clean = v => String(v ?? '').replace(/[^\x20-\x7E]/g, ' ');
   const fit = (txt, w, f, sz) => { txt = clean(txt); if (f.widthOfTextAtSize(txt, sz) <= w) return txt; while (txt.length > 1 && f.widthOfTextAtSize(txt + '…'.replace('…', '..'), sz) > w) txt = txt.slice(0, -1); return txt + '..'; };
   const GREY = rgb(0.953, 0.961, 0.973), LINE = rgb(0.886, 0.906, 0.933), INK = rgb(0.06, 0.09, 0.16), MUTE = rgb(0.39, 0.45, 0.55), NAVY = rgb(0.059, 0.09, 0.165);
-  const GBG = { green: rgb(0.87, 0.97, 0.9), orange: rgb(1, 0.94, 0.8), red: rgb(0.99, 0.87, 0.87) };
-  const GTX = { green: rgb(0.08, 0.5, 0.24), orange: rgb(0.7, 0.33, 0.03), red: rgb(0.73, 0.11, 0.11) };
+  const GBG = { green: rgb(0.87, 0.97, 0.9), orange: rgb(1, 0.9, 0.84), red: rgb(0.99, 0.87, 0.87) };
+  const GTX = { green: rgb(0.08, 0.5, 0.24), orange: rgb(0.76, 0.25, 0.05), red: rgb(0.6, 0.1, 0.1) };
   const rr = (x, y0, w, h, r) => `M${x + r},${y0} H${x + w - r} Q${x + w},${y0} ${x + w},${y0 + r} V${y0 + h - r} Q${x + w},${y0 + h} ${x + w - r},${y0 + h} H${x + r} Q${x},${y0 + h} ${x},${y0 + h - r} V${y0 + r} Q${x},${y0} ${x + r},${y0} Z`;
   const rbox = (pg, x, yb, w, h, r, color, opacity = 1) => pg.drawSvgPath(rr(0, 0, w, h, r), { x, y: yb + h, color, opacity, borderWidth: 0 });
   const title = `${FNAME()} - Machine quality report`;
@@ -2293,7 +2293,7 @@ async function buildReportPdf() {
   const kvTop = y;
   for (const [k, v] of kv) { page.drawText(k, { x: bx + 10, y, size: 9, font: F, color: rgb(0.25, 0.25, 0.25) }); page.drawText(clean(v), { x: bx + 120, y, size: 9.5, font: FB }); y -= 14; }
   // right: two pie charts
-  const CG = rgb(0.086, 0.639, 0.29), CO = rgb(0.96, 0.62, 0.04), CR = rgb(0.86, 0.15, 0.15), CN = rgb(0.8, 0.82, 0.85);
+  const CG = rgb(0.086, 0.639, 0.29), CO = rgb(0.91, 0.35, 0.047), CR = rgb(0.7, 0.08, 0.12), CN = rgb(0.8, 0.82, 0.85);
   const shade = (c, k) => rgb(c.red * k, c.green * k, c.blue * k);
   const PRX = 46, PRY = 27, DEP = 10;
   const pie = (cx, cy, _r, parts, title) => {
@@ -2511,7 +2511,7 @@ function askDelete(x) {
 // ===================== KNITTING EFFICIENCY =====================
 // Table public.quality_eff (one row per factory per day). Linked to quality by machine + date.
 S.effData = { 1: {}, 2: {} }; S.eff = S.effData[1];
-S.effV = { mode: 'day', date: null, month: null, detail: false, mdetail: false };
+S.effV = { mode: 'day', date: null, month: null, detail: false, mdetail: false, trend: 7 };
 const effDates = () => Object.keys(S.eff).sort();
 function addDays(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 // Fabric knitted on day X is checked on X (lag 0) or X+1 (lag 1). Factory 2's sheets pair "production of yesterday" with today's checking.
@@ -2621,7 +2621,37 @@ function renderEffDay(el, head) {
     <div class="card"><h2>Needs attention</h2><div class="attn">${att.length ? att.map(a => a.h).join('') : '<div><span style="color:var(--ok)">All machines ran well.</span></div>'}</div></div>
   </div>
   <div class="toggle"><button class="btn" onclick="S.effV.detail=!S.effV.detail;render()">${S.effV.detail ? 'Hide full report ▴' : 'Show full report ▾'}</button></div>
-  ${S.effV.detail ? effFullTable(rows, qs) : ''}`;
+  ${S.effV.detail ? effFullTable(rows, qs) : ''}
+  ${effTrendCard(date)}`;
+  effTrendDraw(date);
+}
+// ---- efficiency trend: last 3 / 7 / 14 / 30 report days up to the selected day
+function effTrendDays(date) { return effDates().filter(d => d <= date).slice(-(S.effV.trend || 7)); }
+function effTrendCard(date) {
+  const n = S.effV.trend || 7, ds = effTrendDays(date);
+  const prevDs = effDates().filter(d => d < (ds[0] || date)).slice(-n);
+  const avg = list => { const v = list.map(d => effTot(effDayRows(d)).eff).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const A = avg(ds), P = prevDs.length ? avg(prevDs) : null;
+  const per = ds.map(d => { const m = {}; for (const r of effDayRows(d)) m[r.m] = r; return { d, m }; });
+  const half = Math.floor(ds.length / 2);
+  const macs = [...new Set(per.flatMap(p => Object.keys(p.m).map(Number)))].sort((a, b) => a - b);
+  const mAvg = (m, list) => { const v = list.map(p => p.m[m]).filter(r => r && r.status === 'run' && r.eff != null).map(r => r.eff); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const rowsM = macs.map(m => ({ m, avg: mAvg(m, per), a: half ? mAvg(m, per.slice(0, half)) : null, b: half ? mAvg(m, per.slice(half)) : null }));
+  const ranked = rowsM.filter(x => x.avg != null).sort((a, b) => a.avg - b.avg);
+  const up = rowsM.filter(x => x.a != null && x.b != null).sort((a, b) => (b.b - b.a) - (a.b - a.a));
+  return `<div class="card" style="margin-top:14px">${secHead('↗', `Efficiency trend — last ${ds.length} report day${ds.length > 1 ? 's' : ''}`, ds.length ? `${fmtDate(ds[0]).replace(/^\w+, /, '')} – ${fmtDate(ds[ds.length - 1]).replace(/^\w+, /, '')}` : '', `<div class="seg">${[3, 7, 14, 30].map(v => `<button class="${n === v ? 'on' : ''}" onclick="S.effV.trend=${v};render()">${v} days</button>`).join('')}</div>`)}
+    <p class="headline" style="margin:0 0 10px">Average factory efficiency <b style="color:${effCol(A)}">${fmt(A, 1)}%</b>${P != null ? `, ${A >= P ? 'up' : 'down'} from <b>${fmt(P, 1)}%</b> in the ${prevDs.length} report days before` : ''}.${ranked.length ? ` Lowest: <b>M${ranked[0].m}</b> (${fmt(ranked[0].avg, 1)}%)` : ''}${up.length && up[0].b - up[0].a > 1 ? ` · most improved: <b>M${up[0].m}</b> (${up[0].b - up[0].a > 0 ? '+' : ''}${fmt(up[0].b - up[0].a, 1)} pts)` : ''}${up.length > 1 && up[up.length - 1].b - up[up.length - 1].a < -1 ? ` · biggest drop: <b>M${up[up.length - 1].m}</b> (${fmt(up[up.length - 1].b - up[up.length - 1].a, 1)} pts)` : ''}.</p>
+    <div id="effTrendLine"></div>
+    <h3 class="plain" style="margin-top:14px">Machine × day</h3>
+    <div class="heatwrap"><table class="heat bheat"><thead><tr><th></th>${per.map(p => `<th>${p.d.slice(8)}/${p.d.slice(5, 7)}</th>`).join('')}<th class="per">Avg</th><th class="per">${half ? 'Change' : ''}</th></tr></thead><tbody>
+    ${rowsM.map(x => `<tr><th class="mc"><a href="javascript:void 0" onclick="openEffMachine(${x.m},'${date}')" style="color:inherit;text-decoration:none">M${x.m}</a></th>${per.map(p => { const r = p.m[x.m]; if (!r) return '<td class="c e"></td>'; if (r.status !== 'run' || r.eff == null) return `<td class="c e" style="color:var(--mut);font-size:9px" data-tip="M${x.m} · ${fmtDate(p.d)}: ${STATUS_WORD[r.status]}">${r.status === 'sample' ? 'S' : '–'}</td>`; return `<td class="c" style="background:${effCol(r.eff)}" data-tip="<b>M${x.m} · ${fmtDate(p.d)}</b><br>${fmt(r.eff, 1)}% efficiency<br>${fmt(r.mtr)} m · ${hrs(r.run)} ran">${fmt(r.eff, 0)}</td>`; }).join('')}<td class="per">${x.avg != null ? `<b style="color:${effCol(x.avg)}">${fmt(x.avg, 1)}%</b>` : '–'}</td><td class="per">${x.a != null && x.b != null ? `<b style="color:${x.b >= x.a ? 'var(--ok)' : 'var(--bad)'}">${x.b >= x.a ? '▲' : '▼'} ${fmt(Math.abs(x.b - x.a), 1)}</b>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <div class="legend"><span><i style="background:${GOLD}"></i>Above ${EFFG.gold}%</span><span><i style="background:${ZONE.green}"></i>${EFFG.good}–${EFFG.gold}%</span><span><i style="background:${ZONE.orange}"></i>${EFFG.low}–${EFFG.good}%</span><span><i style="background:${ZONE.red}"></i>below ${EFFG.low}%</span><span><i style="background:var(--surface-2)"></i>stopped / sample (S)</span>${half ? '<span>Change = second half of the period against the first half, in % points</span>' : ''}</div></div>`;
+}
+function effTrendDraw(date) {
+  const ds = effTrendDays(date), host = $('#effTrendLine'); if (!host) return;
+  const pts = ds.map(d => { const t = effTot(effDayRows(d)); return { v: t.eff != null ? +t.eff.toFixed(1) : null, label: shortDate(d), tip: `<b>${fmtDate(d)}</b><br>${fmt(t.eff, 1)}% efficiency · ${t.running} machines running<br>${fmt(t.mtr)} m · machine time used ${fmt(t.used, 0)}%`, onclick: `S.effV.date='${d}';render()` }; }).filter(p => p.v != null);
+  if (pts.length < 2) { host.innerHTML = '<div class="muted" style="padding:10px 0">Needs at least two efficiency reports.</div>'; return; }
+  lineChart(host, pts, { min: Math.max(0, Math.floor(Math.min(...pts.map(p => p.v), EFFG.low) / 10) * 10 - 10), max: 100, step: 10, refs: [EFFG.gold, EFFG.good, EFFG.low], refColor: v => v >= EFFG.gold ? GOLD : v >= EFFG.good ? ZONE.green : ZONE.orange, color: '#2563EB', h: 220 });
 }
 const remTxt = r => [r.mc.remA, r.mc.remB].filter(x => x && !/^OK$/i.test(x)).join(' / ');
 function effFullTable(rows, qs) {
@@ -3394,7 +3424,7 @@ function renderBoard() {
   const heat = brdHeat(A.days);
   const bestW = macs.map(m => ({ m, s: A.ms[m], pv: P.ms[m] })).filter(x => x.s.takas >= 3);
   const bw = (arr, h) => `<div class="bwcol"><div class="bwh">${h}</div>${arr.map(x => `<div class="bwrow"><b>M${x.m}</b><span class="bwbar"><i style="width:${Math.min(100, x.s.f100 / Math.max(GRADE.redMin, ...bestW.map(y => y.s.f100)) * 100)}%;background:${ZONE[gradeOf(x.s.f100)]}"></i></span><span class="bwv" style="color:${ZONE[gradeOf(x.s.f100)]}">${fmt(x.s.f100, 2)}</span><span class="bwd">${x.pv ? dpillLight(x.s.f100, x.pv.f100) : ''}</span></div>`).join('')}</div>`;
-  const mixTot = mix.reduce((a, x) => a + x[1], 0) || 1, MIXC = ['#2563EB', '#F59E0B', '#7C3AED', '#0D9488'];
+  const mixTot = mix.reduce((a, x) => a + x[1], 0) || 1, MIXC = ['#2563EB', '#E8590C', '#7C3AED', '#0D9488'];
   el.innerHTML = `${controls}
   <div id="boardDoc">
   <section class="hero"><div class="hero-top"><span class="kicker">Fabric quality report</span><span class="hero-prep">Prepared ${fmtDate(todayISO()).replace(/^\w+, /, '')}</span></div>
