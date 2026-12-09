@@ -218,6 +218,10 @@ details summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:600}
 .pieleg{flex:1;min-width:300px;border-collapse:collapse;font-size:14px}.pieleg td{padding:10px 8px;border-bottom:1px solid var(--line)}.pieleg td.n{text-align:right;white-space:nowrap}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 tr.tot td{font-weight:600;background:#F8FAFC}
+.despick{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding:2px}
+.despick button{font:inherit;text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line-strong);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 12px;cursor:pointer}
+.despick button span{font-size:12px;color:var(--mut);font-weight:500}
+.despick button.on{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}.despick button.on span{color:inherit;opacity:.8}
 .uptabs{display:flex;gap:4px;background:#EEF2F7;border-radius:14px;padding:5px;margin:0 0 18px;max-width:560px}
 .uptabs a{flex:1;text-align:center;padding:10px 12px;border-radius:10px;color:var(--char);font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
 .uptabs a.on{background:var(--navy);color:#fff;box-shadow:0 2px 6px rgba(15,23,42,.18)}
@@ -2104,34 +2108,67 @@ function renderMachineHistory() {
   const el = $('#v-machine'); const ds = checkedDates();
   if (!ds.length) { el.innerHTML = `<div class="card empty"><b>No data yet</b>Upload checking reports first.</div>`; return; }
   if (!S.rep) { S.rep = { macs: [S.mMac || MACS()[0]] }; repQuickSilent(7); }
-  if (S.mMac) { S.rep.macs = [S.mMac]; S.mMac = null; }
-  const R = S.rep;
+  if (S.mMac) { S.rep.macs = [S.mMac]; S.rep.kind = 'mac'; S.mMac = null; }
+  const R = S.rep, kind = repKind();
   const lab = 'display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--ink-2)';
-  const bad = R.from > R.to;
-  const D = bad ? null : reportData();
-  if (!bad && !repMacs().length) D.checked = 0;
-  el.innerHTML = `
-  <div style="max-width:460px;margin:30px auto">
-    <div class="card" style="padding:22px">
-      <h1 style="margin:0 0 4px">Machine report</h1>
-      <div class="sub" style="margin-bottom:18px">${FNAME()} · choose one or more machines and the dates, then download the PDF</div>
-      <div style="display:flex;flex-direction:column;gap:14px">
-        <div style="${lab}"><div class="row" style="justify-content:space-between">Machines <span class="row" style="gap:6px"><button class="btn sm" onclick="S.rep.macs=MACS().slice();renderMachineHistory()">Select all</button><button class="btn sm" onclick="S.rep.macs=[];renderMachineHistory()">Clear</button></span></div>
-          <div class="mpick">${MACS().map(m => `<button class="${repMacs().includes(m) ? 'on' : ''}" onclick="toggleRepMac(${m})">M${m}</button>`).join('')}</div>
-          <div class="sub" style="font-weight:500">${repMacs().length ? `${repMacs().length} selected — ${esc(repLabel())}` : 'Tap machines to select them (one or more)'}</div></div>
-        <div style="${lab}">Period
+  const kinds = [['mac', 'Machine & dates'], ['des', 'Quality (design)'], ['taka', 'Taka range']];
+  const seg = `<div class="seg" style="display:flex;margin-bottom:16px">${kinds.map(([k, l]) => `<button style="flex:1" class="${kind === k ? 'on' : ''}" onclick="S.rep.kind='${k}';renderMachineHistory()">${l}</button>`).join('')}</div>`;
+  const period = `<div style="${lab}">Period
           <div class="quick">${[[1, 'Last day'], [3, 'Last 3 days'], [7, 'Last 7 days'], [30, 'Last 30 days']].map(([n, l]) => `<button class="${quickOn(n) ? 'on' : ''}" onclick="repQuick(${n})">${l}</button>`).join('')}</div></div>
         <label style="${lab}">Start date<input type="date" value="${R.from}" onchange="S.rep.from=this.value;S.rep.quick=null;renderMachineHistory()"></label>
-        <label style="${lab}">End date<input type="date" value="${R.to}" onchange="S.rep.to=this.value;S.rep.quick=null;renderMachineHistory()"></label>
-      </div>
-      ${bad ? `<div class="banner err" style="margin-top:14px">Start date is after end date.</div>`
-        : !repMacs().length ? `<div class="banner warn" style="margin-top:14px">Select at least one machine.</div>`
-        : !D.checked ? `<div class="banner warn" style="margin-top:14px">No rolls checked on ${esc(repLabel().toLowerCase())} between these dates.</div>`
-        : `<div class="sub" style="margin-top:14px">${D.checked} rolls checked${D.produced ? ` out of ${D.produced} produced` : ''} in this period.</div>`}
-      <button class="btn primary" id="repPdf" style="width:100%;margin-top:16px;padding:12px" ${bad || !D.checked ? 'disabled' : ''} onclick="downloadReportPdf()">Download PDF</button>
+        <label style="${lab}">End date<input type="date" value="${R.to}" onchange="S.rep.to=this.value;S.rep.quick=null;renderMachineHistory()"></label>`;
+  let body = '', msg = '', ok = false, head = '', sub = '';
+  if (kind === 'mac') {
+    head = 'Machine report'; sub = 'choose one or more machines and the dates, then download the PDF';
+    const bad = R.from > R.to, D = bad ? null : reportData();
+    body = `<div style="${lab}"><div class="row" style="justify-content:space-between">Machines <span class="row" style="gap:6px"><button class="btn sm" onclick="S.rep.macs=MACS().slice();renderMachineHistory()">Select all</button><button class="btn sm" onclick="S.rep.macs=[];renderMachineHistory()">Clear</button></span></div>
+          <div class="mpick">${MACS().map(m => `<button class="${repMacs().includes(m) ? 'on' : ''}" onclick="toggleRepMac(${m})">M${m}</button>`).join('')}</div>
+          <div class="sub" style="font-weight:500">${repMacs().length ? `${repMacs().length} selected — ${esc(repLabel())}` : 'Tap machines to select them (one or more)'}</div></div>${period}`;
+    msg = bad ? `<div class="banner err" style="margin-top:14px">Start date is after end date.</div>` : !repMacs().length ? `<div class="banner warn" style="margin-top:14px">Select at least one machine.</div>` : !D.checked ? `<div class="banner warn" style="margin-top:14px">No rolls checked on ${esc(repLabel().toLowerCase())} between these dates.</div>` : `<div class="sub" style="margin-top:14px">${D.checked} rolls checked${D.produced ? ` out of ${D.produced} produced` : ''} in this period.</div>`;
+    ok = !bad && repMacs().length && D.checked;
+  } else if (kind === 'des') {
+    head = 'Quality-wise report'; sub = 'every taka of the chosen design(s), on any machine, between the dates';
+    const bad = R.from > R.to, list = bad ? [] : repDesignsIn(R.from, R.to);
+    R.des = (R.des || []).filter(k => list.some(x => x.k === k));
+    const q = (R.dq || '').trim().toUpperCase(), shown = list.filter(x => !q || x.name.toUpperCase().includes(q));
+    const D = bad ? null : reportData();
+    body = `${period}
+        <div style="${lab}"><div class="row" style="justify-content:space-between">Quality (design no.) <span class="row" style="gap:6px"><button class="btn sm" onclick="S.rep.des=[];renderMachineHistory()">Clear</button></span></div>
+          ${list.length > 8 ? `<input placeholder="Search design…" value="${esc(R.dq || '')}" oninput="S.rep.dq=this.value;clearTimeout(window._dqT);window._dqT=setTimeout(()=>{renderMachineHistory();const i=document.querySelector('#v-machine input[placeholder^=Search]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)">` : ''}
+          ${list.length ? `<div class="despick">${shown.map(x => `<button class="${R.des.includes(x.k) ? 'on' : ''}" onclick="toggleRepDes('${encodeURIComponent(x.k)}')"><b>${esc(x.name)}</b><span>${x.n} taka${x.n > 1 ? 's' : ''} · M${[...x.macs].sort((a, b) => a - b).join(', M')}</span></button>`).join('') || '<div class="muted">No design matches.</div>'}</div>`
+            : `<div class="muted" style="font-weight:500">No design numbers in this period. Design-wise reports work for checking reports that have the DESIGN NO column.</div>`}
+          <div class="sub" style="font-weight:500">${R.des.length ? `${R.des.length} selected` : 'Tap one or more qualities'}</div></div>`;
+    msg = bad ? `<div class="banner err" style="margin-top:14px">Start date is after end date.</div>` : !R.des.length ? '' : `<div class="sub" style="margin-top:14px">${D.checked} takas of ${esc(D.desNames.join(', '))} on ${D.macs.length} machine${D.macs.length > 1 ? 's' : ''} (M${D.macs.join(', M')}).</div>`;
+    ok = !bad && R.des.length && D.checked;
+  } else {
+    head = 'Taka range report'; sub = 'one machine, from one taka number to another — whatever day they were checked';
+    if (R.tmac == null || !MACS().includes(+R.tmac)) R.tmac = repMacs()[0] || MACS()[0];
+    const nums = sortedDates().flatMap(x => S.days[x].rolls.filter(r => r.mac === +R.tmac).map(r => takaNum(r.taka))).filter(n => !isNaN(n));
+    const lo = nums.length ? Math.min(...nums) : null, hi = nums.length ? Math.max(...nums) : null;
+    const D = reportData(), bad = R.tf === '' || R.tf == null || R.tt === '' || R.tt == null;
+    body = `<div style="${lab}">Machine
+          <div class="mpick">${MACS().map(m => `<button class="${+R.tmac === m ? 'on' : ''}" onclick="S.rep.tmac=${m};renderMachineHistory()">M${m}</button>`).join('')}</div>
+          <div class="sub" style="font-weight:500">${nums.length ? `Machine ${R.tmac}: ${nums.length} takas checked so far, numbers ${lo} to ${hi}` : `No takas checked on machine ${R.tmac} yet`}</div></div>
+        <div class="row" style="gap:10px;align-items:flex-end">
+          <label style="${lab};flex:1">From taka no.<input inputmode="numeric" value="${esc(R.tf ?? '')}" placeholder="${lo ?? ''}" onchange="S.rep.tf=this.value.trim();renderMachineHistory()"></label>
+          <label style="${lab};flex:1">To taka no.<input inputmode="numeric" value="${esc(R.tt ?? '')}" placeholder="${hi ?? ''}" onchange="S.rep.tt=this.value.trim();renderMachineHistory()"></label></div>
+        ${nums.length ? `<div class="quick"><button onclick="S.rep.tf='${Math.max(lo, hi - 19)}';S.rep.tt='${hi}';renderMachineHistory()">Last 20 takas</button><button onclick="S.rep.tf='${Math.max(lo, hi - 49)}';S.rep.tt='${hi}';renderMachineHistory()">Last 50 takas</button><button onclick="S.rep.tf='${lo}';S.rep.tt='${hi}';renderMachineHistory()">All</button></div>` : ''}`;
+    msg = bad ? '' : isNaN(+R.tf) || isNaN(+R.tt) ? `<div class="banner err" style="margin-top:14px">Taka numbers must be numbers.</div>` : !D.checked ? `<div class="banner warn" style="margin-top:14px">No takas numbered ${esc(R.tf)} to ${esc(R.tt)} checked on machine ${R.tmac}.</div>` : `<div class="sub" style="margin-top:14px">${D.checked} takas found, checked between ${fmtDate(D.from)} and ${fmtDate(D.to)}.</div>`;
+    ok = !bad && D.checked;
+  }
+  el.innerHTML = `
+  <div style="max-width:520px;margin:30px auto">
+    <div class="card" style="padding:22px">
+      ${seg}
+      <h1 style="margin:0 0 4px">${head}</h1>
+      <div class="sub" style="margin-bottom:18px">${FNAME()} · ${sub}</div>
+      <div style="display:flex;flex-direction:column;gap:14px">${body}</div>
+      ${msg}
+      <button class="btn primary" id="repPdf" style="width:100%;margin-top:16px;padding:12px" ${ok ? '' : 'disabled'} onclick="downloadReportPdf()">Download PDF</button>
     </div>
   </div>`;
 }
+function toggleRepDes(enc) { const k = decodeURIComponent(enc); const a = S.rep.des ||= []; const i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else a.push(k); renderMachineHistory(); }
 function downloadMachineCsv() {
   const rows = S.mRows || []; const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['Factory', 'Machine', 'Date', 'Taka', 'Metres', 'Fault', 'Silai', 'Stop lines', 'TP', 'Total', 'Faults per 100 m', 'Grade', 'Cut m', 'Remark', 'Checker'];
@@ -2145,8 +2182,34 @@ const ddmmyyyy = iso => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${
 function repMacs() { const R = S.rep; const all = MACS(); if (!R) return []; if (!Array.isArray(R.macs)) R.macs = R.mac === 'all' ? all.slice() : R.mac != null ? [+R.mac] : [all[0]]; return all.filter(m => R.macs.includes(m)); }
 function repLabel() { const ms = repMacs(); if (ms.length === MACS().length) return 'All machines'; if (!ms.length) return 'No machine'; return ms.length === 1 ? 'Machine ' + ms[0] : 'Machines ' + ms.join(', '); }
 function toggleRepMac(m) { const set = new Set(repMacs()); set.has(m) ? set.delete(m) : set.add(m); S.rep.macs = [...set]; renderMachineHistory(); }
+const repKind = () => (S.rep && S.rep.kind) || 'mac';
+const takaNum = t => { const m = String(t ?? '').match(/\d+/); return m ? +m[0] : NaN; };
+function repDesignsIn(from, to) {
+  const g = {}; for (const d of sortedDates()) { if (d < from || d > to) continue; for (const r of S.days[d].rolls) { if (!r.design) continue; const k = designKey(r.design); const x = g[k] ||= { k, name: r.design, n: 0, macs: new Set() }; x.n++; x.macs.add(r.mac); } }
+  return Object.values(g).sort((a, b) => b.n - a.n);
+}
+function repTitle(D) {
+  const k = D ? D.kind : repKind(), R = S.rep;
+  if (k === 'des') { const names = (D ? D.desNames : []); return names.length === 1 ? 'Quality ' + names[0] : names.length ? `${names.length} qualities: ${names.join(', ')}` : 'No quality'; }
+  if (k === 'taka') return `Machine ${R.tmac} - taka ${R.tf} to ${R.tt}`;
+  return repLabel();
+}
 function reportData() {
-  const R = S.rep; const all = sortedDates().filter(x => x >= R.from && x <= R.to);
+  const R = S.rep, kind = repKind();
+  if (kind === 'des') {
+    const sel = R.des || [], all = sortedDates().filter(x => x >= R.from && x <= R.to);
+    const rolls = all.flatMap(x => S.days[x].rolls.filter(r => r.design && sel.includes(designKey(r.design))));
+    const macs = [...new Set(rolls.map(r => r.mac))].sort((a, b) => a - b), ms = machineStats(rolls);
+    const names = {}; for (const r of rolls) names[designKey(r.design)] ||= r.design;
+    return { kind, from: R.from, to: R.to, days: all.filter(x => rolls.some(r => r.date === x)), macs, rolls, produced: 0, checked: rolls.length, t: dayTotals(rolls), perMac: macs.map(m => ({ m, prod: 0, chk: ms[m].takas, s: ms[m] })), noProdDays: [], noProd: true, desNames: sel.map(k => names[k]).filter(Boolean) };
+  }
+  if (kind === 'taka') {
+    const lo = Math.min(+R.tf, +R.tt), hi = Math.max(+R.tf, +R.tt), m = +R.tmac;
+    const rolls = (isNaN(lo) || isNaN(hi)) ? [] : sortedDates().flatMap(x => S.days[x].rolls.filter(r => r.mac === m && takaNum(r.taka) >= lo && takaNum(r.taka) <= hi));
+    const days = [...new Set(rolls.map(r => r.date))].sort(), ms = machineStats(rolls);
+    return { kind, from: days[0] || '', to: days[days.length - 1] || '', days, macs: rolls.length ? [m] : [], rolls, produced: 0, checked: rolls.length, t: dayTotals(rolls), perMac: rolls.length ? [{ m, prod: 0, chk: ms[m].takas, s: ms[m] }] : [], noProdDays: [], noProd: true, desNames: [] };
+  }
+  const all = sortedDates().filter(x => x >= R.from && x <= R.to);
   const macs = repMacs();
   const rolls = all.flatMap(x => S.days[x].rolls.filter(r => macs.includes(r.mac)));
   let produced = 0; const prodBy = {}; const noProdDays = [];
@@ -2158,7 +2221,7 @@ function reportData() {
   const t = dayTotals(rolls);
   const ms = machineStats(rolls);
   const perMac = macs.map(m => ({ m, prod: prodBy[m] || 0, chk: ms[m] ? ms[m].takas : 0, s: ms[m] || null }));
-  return { days: all, macs, rolls, produced, checked: rolls.length, t, perMac, noProdDays };
+  return { kind, from: R.from, to: R.to, days: all, macs, rolls, produced, checked: rolls.length, t, perMac, noProdDays };
 }
 function pctTxt(a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '–'; }
 function renderReports() {
@@ -2204,7 +2267,9 @@ function repQuickSilent(n) { const cd = checkedDates(); const to = cd[cd.length 
 function quickOn(n) { return !!S.rep && S.rep.quick === n; }
 // calendar days ending on the latest uploaded report: Last day = that day, Last 3 days = that day and the 2 before it, etc.
 function repQuick(n) { const cd = checkedDates(); if (!cd.length) return; const to = cd[cd.length - 1]; const d = new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (n - 1)); S.rep.from = d.toISOString().slice(0, 10); S.rep.to = to; S.rep.quick = n; render(); }
-function repFileName(ext) { const R = S.rep, ms = repMacs(); const who = ms.length === MACS().length ? 'all-machines' : ms.length <= 4 ? ms.map(m => 'M' + m).join('-') : ms.length + '-machines'; return `F${S.factory}-${who}-${R.from}_to_${R.to}.${ext}`; }
+function repFileName(ext) { const R = S.rep, ms = repMacs(), k = repKind();
+  if (k === 'taka') return `F${S.factory}-M${R.tmac}-taka-${R.tf}_to_${R.tt}.${ext}`;
+  if (k === 'des') { const D = reportData(); const who = D.desNames.length <= 2 ? D.desNames.join('-').replace(/[^A-Za-z0-9.]+/g, '_') : D.desNames.length + '-qualities'; return `F${S.factory}-quality-${who}-${R.from}_to_${R.to}.${ext}`; } const who = ms.length === MACS().length ? 'all-machines' : ms.length <= 4 ? ms.map(m => 'M' + m).join('-') : ms.length + '-machines'; return `F${S.factory}-${who}-${R.from}_to_${R.to}.${ext}`; }
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
 function reportColumns(rolls) {
   // same columns as the factory's own checking report (+ DESIGN NO once reports carry it)
@@ -2230,7 +2295,7 @@ async function downloadReportPdf() {
 }
 async function buildReportPdf() {
   const { PDFDocument, StandardFonts, rgb } = PDFLib;
-  const R = S.rep, D = reportData();
+  const D = reportData(), R = { from: D.from, to: D.to };
   const doc = await PDFDocument.create();
   const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
   const W = 595.28, H = 841.89, M = 20, RH = 14.5, FS = 7.6;
@@ -2242,7 +2307,8 @@ async function buildReportPdf() {
   const GTX = { green: rgb(0.08, 0.5, 0.24), orange: rgb(0.76, 0.25, 0.05), red: rgb(0.6, 0.1, 0.1) };
   const rr = (x, y0, w, h, r) => `M${x + r},${y0} H${x + w - r} Q${x + w},${y0} ${x + w},${y0 + r} V${y0 + h - r} Q${x + w},${y0 + h} ${x + w - r},${y0 + h} H${x + r} Q${x},${y0 + h} ${x},${y0 + h - r} V${y0 + r} Q${x},${y0} ${x + r},${y0} Z`;
   const rbox = (pg, x, yb, w, h, r, color, opacity = 1) => pg.drawSvgPath(rr(0, 0, w, h, r), { x, y: yb + h, color, opacity, borderWidth: 0 });
-  const title = `${FNAME()} - Machine quality report`;
+  const KTXT = { mac: 'M A C H I N E   Q U A L I T Y   R E P O R T', des: 'Q U A L I T Y - W I S E   R E P O R T', taka: 'T A K A   R A N G E   R E P O R T' }[D.kind];
+  const title = `${FNAME()} - ${{ mac: 'Machine quality report', des: 'Quality-wise report', taka: 'Taka range report' }[D.kind]}`;
   let page, y; const pages = [];
   const newPage = (withHeader = true) => {
     page = doc.addPage([W, H]); pages.push(page); y = H - M;
@@ -2252,12 +2318,12 @@ async function buildReportPdf() {
       for (let i = 0; i < steps; i++) { const t = i / (steps - 1); page.drawRectangle({ x: M + (W - 2 * M) * i / steps, y: by, width: (W - 2 * M) / steps + 0.6, height: bh, color: rgb(0.102 + (0.541 - 0.102) * t, 0.039 + (0.055 - 0.039) * t, 0.055 + (0.133 - 0.055) * t) }); }
       // round the band corners by painting white corner masks
       for (const [cx, cy, sx, sy] of [[M, by + bh, 1, -1], [W - M, by + bh, -1, -1], [M, by, 1, 1], [W - M, by, -1, 1]]) page.drawSvgPath(`M${-1.5 * sx},${1.5 * sy} L${12 * sx},${1.5 * sy} L${12 * sx},0 Q0,0 0,${-12 * sy} L${-1.5 * sx},${-12 * sy} Z`, { x: cx, y: cy, color: rgb(1, 1, 1) });
-      page.drawText('M A C H I N E   Q U A L I T Y   R E P O R T', { x: M + 18, y: by + bh - 22, size: 7, font: F, color: rgb(0.91, 0.8, 0.82) });
+      page.drawText(KTXT, { x: M + 18, y: by + bh - 22, size: 7, font: F, color: rgb(0.91, 0.8, 0.82) });
       const prep = `Prepared ${ddmmyyyy(todayISO())}`; page.drawText(prep, { x: W - M - 18 - F.widthOfTextAtSize(prep, 7.5), y: by + bh - 22, size: 7.5, font: F, color: rgb(0.58, 0.64, 0.72) });
-      page.drawText(fit(`${FNAME()}  -  ${repLabel()}`, W - 2 * M - 40, FB, 19), { x: M + 18, y: by + bh - 47, size: 19, font: FB, color: rgb(1, 1, 1) });
+      page.drawText(fit(`${FNAME()}  -  ${repTitle(D)}`, W - 2 * M - 40, FB, 19), { x: M + 18, y: by + bh - 47, size: 19, font: FB, color: rgb(1, 1, 1) });
       page.drawText(`${ddmmyyyy(R.from)}  to  ${ddmmyyyy(R.to)}`, { x: M + 18, y: by + bh - 64, size: 10.5, font: F, color: rgb(0.95, 0.96, 0.98) });
       page.drawText(fit(`${D.days.length} checking day${D.days.length > 1 ? 's' : ''}  -  ${D.checked} rolls checked${D.produced ? ` of ${D.produced} produced` : ''}`, W - 2 * M - 40, F, 8), { x: M + 18, y: by + bh - 78, size: 8, font: F, color: rgb(0.58, 0.64, 0.72) });
-      const k = [['GOOD ROLLS', D.t.takas ? `${Math.round(D.t.green / D.t.takas * 100)}%` : '-', `${D.t.green} of ${D.t.takas}`], ['SECOND QUALITY', `${D.t.red}`, `${D.t.takas ? (D.t.red / D.t.takas * 100).toFixed(1) : 0}%`], ['FAULTS / 100 M', D.t.f100 != null ? D.t.f100.toFixed(2) : '-', 'good up to 3'], ['ROLLS CHECKED', `${D.checked}`, D.produced ? `of ${D.produced} produced` : 'production not entered'], ['METRES', fmt(D.t.mtr), `avg ${D.t.takas ? Math.round(D.t.mtr / D.t.takas) : 0} m / roll`]];
+      const k = [['GOOD ROLLS', D.t.takas ? `${Math.round(D.t.green / D.t.takas * 100)}%` : '-', `${D.t.green} of ${D.t.takas}`], ['SECOND QUALITY', `${D.t.red}`, `${D.t.takas ? (D.t.red / D.t.takas * 100).toFixed(1) : 0}%`], ['FAULTS / 100 M', D.t.f100 != null ? D.t.f100.toFixed(2) : '-', 'good up to 3'], ['ROLLS CHECKED', `${D.checked}`, D.produced ? `of ${D.produced} produced` : D.noProd ? `on ${D.macs.length === 1 ? 'machine ' + D.macs[0] : D.macs.length + ' machines'}` : 'production not entered'], ['METRES', fmt(D.t.mtr), `avg ${D.t.takas ? Math.round(D.t.mtr / D.t.takas) : 0} m / roll`]];
       const gx = 8, tw3 = (W - 2 * M - 36 - gx * (k.length - 1)) / k.length;
       k.forEach(([l, v, sub], i) => { const tx = M + 18 + i * (tw3 + gx), ty = by + 14; rbox(page, tx, ty, tw3, 48, 7, rgb(1, 1, 1), 0.08);
         page.drawText(l, { x: tx + 9, y: ty + 36, size: 6, font: F, color: rgb(0.8, 0.84, 0.89) }); page.drawText(clean(v), { x: tx + 9, y: ty + 18, size: 15, font: FB, color: rgb(1, 1, 1) }); page.drawText(fit(sub, tw3 - 16, F, 6.3), { x: tx + 9, y: ty + 7, size: 6.3, font: F, color: rgb(0.58, 0.64, 0.72) }); });
@@ -2279,16 +2345,17 @@ async function buildReportPdf() {
   const drawSummary = () => {
   // ---- summary ----
   const notChk = Math.max(0, D.produced - D.checked);
-  const perMacRows = repMacs().length > 1 ? D.perMac.filter(p => p.prod || p.chk) : [];
+  const perMacRows = D.macs.length > 1 ? D.perMac.filter(p => p.prod || p.chk) : [];
   y -= 4;
   const boxTop = y, bx = M, bw = W - 2 * M;
   rbox(page, bx + 8, y - 20, 15, 15, 3.5, NAVY); page.drawText('1', { x: bx + 13, y: y - 16, size: 8.5, font: FB, color: rgb(1, 1, 1) });
   page.drawText('Summary', { x: bx + 30, y: y - 16, size: 11, font: FB, color: INK });
-  page.drawText(fit(`${repLabel()}, ${ddmmyyyy(R.from)} to ${ddmmyyyy(R.to)}  (${D.days.length} report day${D.days.length > 1 ? 's' : ''})`, bw - 110, F, 8.5), { x: bx + 85, y: y - 16, size: 8.5, font: F, color: MUTE });
+  page.drawText(fit(`${repTitle(D)}, ${ddmmyyyy(R.from)} to ${ddmmyyyy(R.to)}  (${D.days.length} report day${D.days.length > 1 ? 's' : ''})`, bw - 110, F, 8.5), { x: bx + 85, y: y - 16, size: 8.5, font: F, color: MUTE });
   y -= 30;
   // left: plain counts
-  const kv = [['Rolls produced', `${D.produced}`], ['Rolls checked', `${D.checked}`], ['Rolls not checked', `${notChk}`], ['Metres checked', fmt(D.t.mtr)],
-    ['Good rolls', `${D.t.green}`], ['Watch rolls', `${D.t.orange}`], ['Second quality rolls', `${D.t.red}`]];
+  const kv = (D.noProd ? [['Rolls checked', `${D.checked}`], ['Machines', D.macs.length ? 'M' + D.macs.join(', M') : '-'], ['Checking days', `${D.days.length}`]] : [['Rolls produced', `${D.produced}`], ['Rolls checked', `${D.checked}`], ['Rolls not checked', `${notChk}`]]).concat([['Metres checked', fmt(D.t.mtr)],
+    ['Good rolls', `${D.t.green}`], ['Watch rolls', `${D.t.orange}`], ['Second quality rolls', `${D.t.red}`]]);
+  if (D.kind === 'taka' && D.rolls.length) { const tn = D.rolls.map(r => takaNum(r.taka)).filter(n => !isNaN(n)); const span = Math.max(...tn) - Math.min(...tn) + 1; const uniq = new Set(tn).size; kv.push(['Taka numbers found', `${uniq} of ${span} in range${uniq < span ? ` (${span - uniq} missing)` : ''}`]); }
   if (SHOW_STOP(D.t)) kv.push(['Stop lines', `${D.t.line}  (${D.t.mtr ? (D.t.line / D.t.mtr * 100).toFixed(1) : 0} per 100 m)`]);
   const kvTop = y;
   for (const [k, v] of kv) { page.drawText(k, { x: bx + 10, y, size: 9, font: F, color: rgb(0.25, 0.25, 0.25) }); page.drawText(clean(v), { x: bx + 120, y, size: 9.5, font: FB }); y -= 14; }
@@ -2327,19 +2394,21 @@ async function buildReportPdf() {
   };
   const PR = 34, pcy = kvTop - 40;
   const chkPart = Math.min(D.checked, D.produced);
-  pie(bx + 300, pcy, PR, D.produced ? [{ l: 'Checked', v: chkPart, c: CG }, { l: 'Not checked', v: notChk, c: CO }] : [], 'Checked vs produced');
-  pie(bx + 450, pcy, PR, [{ l: 'Good', v: D.t.green, c: CG }, { l: 'Watch', v: D.t.orange, c: CO }, { l: 'Second quality', v: D.t.red, c: CR }], 'Quality of checked rolls');
+  if (!D.noProd) pie(bx + 300, pcy, PR, D.produced ? [{ l: 'Checked', v: chkPart, c: CG }, { l: 'Not checked', v: notChk, c: CO }] : [], 'Checked vs produced');
+  pie(D.noProd ? bx + 390 : bx + 450, pcy, PR, [{ l: 'Good', v: D.t.green, c: CG }, { l: 'Watch', v: D.t.orange, c: CO }, { l: 'Second quality', v: D.t.red, c: CR }], 'Quality of checked rolls');
   y = Math.min(y, pcy - PRY - DEP - 16 - 3 * 10) - 4;
   const notes = [];
   if (D.checked > D.produced && D.produced) notes.push('More rolls were checked than produced in this period (rolls produced before the start date were checked inside it), so the first chart shows 100% checked.');
   if (D.noProdDays.length) notes.push('Production not entered for: ' + D.noProdDays.map(ddmmyyyy).join(', ') + '.');
-  if (S.factory === 2) notes.push('Production is matched to checking dates as in the DIFF sheet (previous day\'s production).');
+  if (D.kind === 'des') notes.push(`Every taka whose DESIGN NO is ${D.desNames.join(' / ')}, on any machine, checked between these dates. Production is not recorded by quality, so there is no checked-vs-produced chart.`);
+  if (D.kind === 'taka') { notes.push(`Every taka of machine ${S.rep.tmac} numbered ${S.rep.tf} to ${S.rep.tt}, whatever day it was checked.`); const have = new Set(D.rolls.map(r => takaNum(r.taka))); const lo = Math.min(+S.rep.tf, +S.rep.tt), hi = Math.max(+S.rep.tf, +S.rep.tt); const miss = []; for (let n = lo; n <= hi && miss.length < 41; n++) if (!have.has(n)) miss.push(n); if (miss.length && hi - lo < 2000) notes.push(`Taka numbers not found (not checked yet, or on another machine): ${miss.slice(0, 40).join(', ')}${miss.length > 40 ? ' and more' : ''}.`); }
+  if (S.factory === 2 && !D.noProd) notes.push('Production is matched to checking dates as in the DIFF sheet (previous day\'s production).');
   notes.push(`Colours: green = checked / good roll (up to ${GRADE.greenMax} faults per 100 m), orange = not checked / watch (${GRADE.greenMax}-${GRADE.redMin}), red = second quality (${GRADE.redMin}+). Same colours on the TOTAL FAULT cells in the roll table below.`);
   const wrap = (txt, w, f, sz) => { const out = []; let line = ''; for (const wd of clean(txt).split(' ')) { const t4 = line ? line + ' ' + wd : wd; if (f.widthOfTextAtSize(t4, sz) > w && line) { out.push(line); line = wd; } else line = t4; } if (line) out.push(line); return out; };
   for (const n of notes) for (const ln of wrap(n, bw - 20, F, 7.5)) { page.drawText(ln, { x: bx + 10, y, size: 7.5, font: F, color: rgb(0.35, 0.35, 0.35) }); y -= 10; }
   if (perMacRows.length) {
     y -= 6;
-    const pc = [['MACHINE', 70], ['PRODUCED', 80], ['CHECKED', 80], ['% CHECKED', 80], ['NOT CHECKED', 85], ['% NOT CHECKED', 85], ['SECOND QUALITY', 75]]; const withStop = SHOW_STOP(D.t); if (withStop) pc.push(['STOP LINES', 70]);
+    const pc = D.noProd ? [['MACHINE', 70], ['CHECKED', 80], ['METRES', 80], ['FAULTS / 100 M', 85], ['GOOD', 70], ['WATCH', 70], ['SECOND QUALITY', 80]] : [['MACHINE', 70], ['PRODUCED', 80], ['CHECKED', 80], ['% CHECKED', 80], ['NOT CHECKED', 85], ['% NOT CHECKED', 85], ['SECOND QUALITY', 75]]; const withStop = SHOW_STOP(D.t); if (withStop) pc.push(['STOP LINES', 70]);
     const sc = (bw - 20) / pc.reduce((a, c) => a + c[1], 0); pc.forEach(c => c[1] *= sc);
     const row = (vals, bold, bg) => {
       let x = bx + 10; if (bg) page.drawRectangle({ x, y: y - 12, width: bw - 20, height: 12, color: bg });
@@ -2350,8 +2419,13 @@ async function buildReportPdf() {
     };
     page.drawLine({ start: { x: bx + 10, y }, end: { x: bx + bw - 10, y }, thickness: 0.4, color: LINE });
     row(pc.map(c => c[0]), true, GREY);
+    if (D.noProd) {
+      for (const p of perMacRows) row([p.m, p.chk, fmt(p.s.mtr), p.s.f100.toFixed(2), p.s.green, p.s.orange, p.s.red, ...(withStop ? [p.s.line] : [])]);
+      row(['TOTAL', D.checked, fmt(D.t.mtr), D.t.f100.toFixed(2), D.t.green, D.t.orange, D.t.red, ...(withStop ? [D.t.line] : [])], true, GREY);
+    } else {
     for (const p of perMacRows) row([p.m, p.prod, p.chk, pctTxt(p.chk, p.prod), Math.max(0, p.prod - p.chk), pctTxt(Math.max(0, p.prod - p.chk), p.prod), p.s ? p.s.red : 0, ...(withStop ? [p.s ? p.s.line : 0] : [])]);
     row(['TOTAL', D.produced, D.checked, pctTxt(D.checked, D.produced), notChk, pctTxt(notChk, D.produced), D.t.red, ...(withStop ? [D.t.line] : [])], true, GREY);
+    }
   }
   y -= 8;
   page.drawRectangle({ x: bx, y, width: bw, height: boxTop - y, borderColor: LINE, borderWidth: 1 });
@@ -2360,13 +2434,13 @@ async function buildReportPdf() {
   drawSummary();
   rbox(page, M + 8, y - 16, 15, 15, 3.5, NAVY); page.drawText('2', { x: M + 13, y: y - 12, size: 8.5, font: FB, color: rgb(1, 1, 1) });
   page.drawText('Rolls checked', { x: M + 30, y: y - 12, size: 11, font: FB, color: INK });
-  page.drawText(fit(repMacs().length > 1 ? 'machine by machine, each by date' : 'by date', 260, F, 8.5), { x: M + 30 + FB.widthOfTextAtSize('Rolls checked', 11) + 8, y: y - 12, size: 8.5, font: F, color: MUTE });
+  page.drawText(fit(D.kind === 'taka' ? 'in taka number order' : D.macs.length > 1 ? 'machine by machine, each by date' : 'by date', 260, F, 8.5), { x: M + 30 + FB.widthOfTextAtSize('Rolls checked', 11) + 8, y: y - 12, size: 8.5, font: F, color: MUTE });
   y -= 26;
   if (y - 3 * RH < M + 26) newPage(); else drawHeader();
   // machine-wise: all of one machine's rolls (by date), then the next machine; upload order kept within a day
   const order = new Map(D.rolls.map((r, i) => [r, i]));
-  const rows = D.rolls.slice().sort((a, b) => a.mac - b.mac || a.date.localeCompare(b.date) || order.get(a) - order.get(b));
-  const multi = repMacs().length > 1; let curMac = null;
+  const rows = D.rolls.slice().sort(D.kind === 'taka' ? (a, b) => takaNum(a.taka) - takaNum(b.taka) || a.date.localeCompare(b.date) : (a, b) => a.mac - b.mac || a.date.localeCompare(b.date) || order.get(a) - order.get(b));
+  const multi = D.macs.length > 1; let curMac = null;
   for (const r of rows) {
     if (multi && r.mac !== curMac) {
       // machine heading band (never left alone at the bottom of a page)
