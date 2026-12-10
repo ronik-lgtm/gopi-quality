@@ -2636,10 +2636,11 @@ function lagSwitch() {
   const l = effLag();
   return `<div class="row" style="gap:6px;font-size:13px"><span class="muted">Fabric knitted on a day is checked</span><div class="seg"><button class="${l === 0 ? 'on' : ''}" onclick="setEffLag(0)">same day</button><button class="${l === 1 ? 'on' : ''}" onclick="setEffLag(1)">next day</button></div></div>`;
 }
+const effDesigns = mc => { const seen = new Set(), out = []; for (const sh of (mc && mc.shifts) || []) { const v = String(sh.qual || '').trim(); if (v && !seen.has(designKey(v))) { seen.add(designKey(v)); out.push(v); } } return out; };
 function ecard(r, q, onclick) {
-  if (r.status !== 'run') return `<button class="mcard none" style="cursor:pointer" onclick="${onclick}"><div class="mt"><b>M${r.m}</b><span class="st">${STATUS_WORD[r.status]}</span></div><div class="ms" style="white-space:normal">${esc((r.mc.remA || r.mc.remB || '').slice(0, 40))}</div></button>`;
+  if (r.status !== 'run') return `<button class="mcard none" style="cursor:pointer" onclick="${onclick}"><div class="mt"><b>M${r.m}</b><span class="st">${STATUS_WORD[r.status]}</span></div>${desLine(effDesigns(r.mc))}<div class="ms" style="white-space:normal">${esc((r.mc.remA || r.mc.remB || '').slice(0, 40))}</div></button>`;
   const g = effTier(r.eff);
-  return `<button class="mcard ${g}" onclick="${onclick}"><div class="mt"><b>M${r.m}</b><span class="st">${EFF_WORD[g]}</span></div>
+  return `<button class="mcard ${g}" onclick="${onclick}"><div class="mt"><b>M${r.m}</b><span class="st">${EFF_WORD[g]}</span></div>${desLine(effDesigns(r.mc))}
     <div class="pc">${fmt(r.eff, 1)}%<small>eff</small></div>
     <div class="ubar" data-tip="Ran ${hrs(r.run)} of ${hrs(r.avail)} (${fmt(r.used, 0)}% of the day)${r.less ? ` · ${r.less} min LESS` : ''}"><i style="width:${Math.min(100, r.used)}%;background:${effCol(r.eff)}"></i></div>
     <div class="ms">${fmt(r.mtr)} m · ${fmt(r.kg)} kg</div>${qChip(q)}</button>`;
@@ -3307,10 +3308,18 @@ function changeDesign(m, useNext) {
   };
 }
 function showDesHistory(m) {
-  const h = (DES()[m] || {}).history || [];
-  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">M${m} · earlier designs</h1><button class="btn sm" data-close>Close</button></div>
-    <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Design</th><th>From</th><th>To</th><th class="n">Days</th></tr></thead><tbody>
-    ${h.slice().reverse().map(x => `<tr><td><b>${esc(x.design)}</b></td><td>${x.from ? fmtDate(x.from) : '–'}</td><td>${x.to ? fmtDate(x.to) : '–'}</td><td class="n">${x.from && x.to ? Math.round((new Date(x.to) - new Date(x.from)) / 864e5) : '–'}</td></tr>`).join('')}</tbody></table></div>`);
+  const r = DES()[m] || {}, h = r.history || [], last = h[h.length - 1];
+  showModal(`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">M${m} · design history</h1><button class="btn sm" data-close>Close</button></div>
+    <div class="sub" style="margin-bottom:10px">Running now: <b>${esc(r.design || '—')}</b>${r.since ? ` since ${fmtDate(r.since)}` : ''}</div>
+    <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Earlier design</th><th>From</th><th>To</th><th class="n">Days</th></tr></thead><tbody>
+    ${h.slice().reverse().map(x => `<tr><td><b>${esc(x.design)}</b></td><td style="white-space:nowrap">${x.from ? ddmmyyyy(x.from) : '–'}</td><td style="white-space:nowrap">${x.to ? ddmmyyyy(x.to) : '–'}</td><td class="n">${x.from && x.to ? Math.round((new Date(x.to) - new Date(x.from)) / 864e5) : '–'}</td></tr>`).join('')}</tbody></table></div>
+    ${canW() && last ? `<div class="banner" style="margin-top:14px">Changed by mistake? <b>Undo last change</b> puts <b>${esc(last.design)}</b> back as the running design${last.from ? ` (since ${fmtDate(last.from)})` : ''} and removes <b>${esc(r.design || '—')}</b> completely.</div>
+    <div class="row" style="margin-top:10px"><button class="btn danger" onclick="undoDesignChange(${m})">Undo last change</button></div>` : ''}`);
+}
+async function undoDesignChange(m) {
+  const r = DES()[m] || {}, h = (r.history || []).slice(), last = h.pop(); if (!last) return;
+  if (!await confirmBox({ title: `Undo the last change on M${m}?`, html: `Running design goes back to <b>${esc(last.design)}</b>${last.from ? ` (since ${fmtDate(last.from)})` : ''}.<br><b>${esc(r.design || '—')}</b> is removed and not kept in the history.`, ok: 'Yes, undo', danger: true })) return;
+  try { await saveDesignRow(m, { design: last.design, since: last.from || null, history: h }); document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove()); toast(`M${m} back to ${last.design}`); render(); } catch (e) { toast('Failed: ' + e.message); }
 }
 
 
