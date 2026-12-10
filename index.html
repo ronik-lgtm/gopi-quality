@@ -531,6 +531,20 @@ html[data-theme=dark] .effk .t.egold .n{color:#E8B923}
 html[data-theme=dark] #nav a.on{background:rgba(37,99,235,.14);border-color:#3B82F6}
 .facsw button.on{background:#2563EB;color:#fff}
 /* print: A4 landscape like the samples */
+/* board PDF capture: desktop layout at a fixed width, whatever the screen */
+html.cap #boardDoc{width:1120px!important;max-width:none!important;background:#fff;padding:2px}
+html.cap #boardDoc .hero{padding:26px 28px 24px;border-radius:22px;box-shadow:none}
+html.cap #boardDoc .hero-title{font-size:34px}
+html.cap #boardDoc .hero-kpis{grid-template-columns:repeat(6,1fr);gap:12px}
+html.cap #boardDoc .hv{font-size:28px}
+html.cap #boardDoc .two{grid-template-columns:1fr 1fr}
+html.cap #boardDoc .card{padding:20px 22px;box-shadow:none}
+html.cap #boardDoc th{padding:11px 14px;position:static!important}
+html.cap #boardDoc td{padding:11px 14px}
+html.cap #boardDoc .tbl-wrap{max-height:none!important;overflow:visible!important}
+html.cap #boardDoc .heatwrap{overflow:visible}
+html.cap body.print-board #boardDoc .co-only{display:none!important}
+html.cap body{overflow-x:hidden}
 @media print{
   @page{size:A4 landscape;margin:9mm}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -995,14 +1009,15 @@ const EFFG = { gold: 95, good: 85, low: 80 };   // efficiency: golden > 95 %, gr
 function effGrade(v) { if (v == null || isNaN(v)) return null; return v > EFFG.good ? 'green' : v >= EFFG.low ? 'orange' : 'red'; }
 function effTier(v) { const g = effGrade(v); return g === 'green' && v > EFFG.gold ? 'gold' : g; }   // colour shown on screen
 const numOrNull = s => { const v = parseFloat(String(s).replace(/,/g, '')); return isNaN(v) ? null : v; };
-function parseEffPdfItems(items) {
+function parseEffPdfItems(items, opt = {}) {
+  const fixes = [];
   const byPage = {}; for (const t of items) if (t.str && t.str.trim()) (byPage[t.page] ||= []).push({ ...t, str: t.str.trim().replace(/\s+/g, ' '), cx: (t.x0 + t.x1) / 2 });
   const machines = [], pages = [], warnings = []; let date = null;
   for (const pg of Object.keys(byPage).sort((a, b) => a - b)) {
     const T = byPage[pg];
     const H = w => T.find(t => t.str.toUpperCase() === w);
     const hOp = H('OPERATOR'), hSp = H('SPEED'), hQ = H('QUALITY'), hCpc = H('CPC'), hY = H('YARN'), hLess = H('LESS'), hRun = H('RUNN'), hEff = H('EFF'), hAvg = H('AVG'), hMtr = H('METER'), hWt = H('WEIGHT');
-    if (!hRun || !hEff || !hMtr || !hOp) continue;
+    if (!hRun || !hEff || !hMtr || !hOp || !hSp || !hQ || !hCpc || !hLess || !hAvg || !hWt) continue;
     const dm = T.map(t => t.str.match(DATE_RE)).find(Boolean); if (dm) { const iso = toISO(dm[1], dm[2], dm[3]); if (date && iso !== date) warnings.push(`Page ${pg} has a different date (${iso}).`); date = date || iso; }
     const hdrY = hRun.y;
     // right-hand "MC n" labels mark each machine block
@@ -1024,19 +1039,30 @@ function parseEffPdfItems(items) {
       const yarn = textIn(cpcR, yarnR).join(' · ').replace(/\s+/g, ' ').trim();
       const remA = textIn(yarnR, remSplit).join(' ').replace(/\s+/g, ' ').trim();
       const remB = textIn(remSplit, mcX).join(' ').replace(/\s+/g, ' ').trim();
-      const shiftLabs = B.filter(t => /^SHIFT\s*[AB]$/i.test(t.str)).sort((a, b) => a.y - b.y);
+      let shiftLabs = B.filter(t => /^SHIFT\s*[AB]$/i.test(t.str)).sort((a, b) => a.y - b.y);
+      if (opt.ocr) {   // image: a SHIFT label may be missed or read twice — use the rows that carry running minutes / meters
+        shiftLabs = shiftLabs.filter((t, i, a) => !a.slice(0, i).some(u => Math.abs(u.y - t.y) < 5)).slice(0, 2);
+        if (shiftLabs.length < 2) {
+          const rows = []; for (const t of B.filter(t => ((inC(t, 'run') || inC(t, 'mtr')) && /\d/.test(t.str)) || inC(t, 'op') || inC(t, 'qual')).sort((a, b) => a.y - b.y)) if (!rows.some(r => Math.abs(r.y - t.y) < 5)) rows.push(t);
+          shiftLabs = rows.slice(0, 2).map((t, i) => ({ str: 'SHIFT' + 'AB'[i], y: t.y }));
+        } else shiftLabs = shiftLabs.map((t, i) => ({ ...t, str: 'SHIFT' + 'AB'[i] }));
+      }
+      const digits = v => String(v).replace(/[^\d\s.,]/g, '').trim().replace(/^[.,\s]+|[.,\s]+$/g, '');
+      const NUM = v => opt.ocr ? numOrNull(digits(v).replace(/^(\d+)[\s.,]+(\d{1,2})$/, '$1.$2')) : numOrNull(v);
+      const INT = v => opt.ocr ? numOrNull(digits(v).split(/\s+/).sort((a, b) => b.length - a.length)[0] || '') : numOrNull(v);
       const shifts = shiftLabs.map(S0 => {
         const R = B.filter(t => Math.abs(t.y - S0.y) <= 4.6 && t !== S0);
         const get = c => R.filter(t => inC(t, c)).map(t => t.str).join(' ').trim();
         return { sh: S0.str.slice(-1).toUpperCase(), team: get('team'), op: get('op'), speed: numOrNull(get('speed')), qual: get('qual'), cpc: get('cpc'),
-          less: numOrNull(get('less')) || 0, run: numOrNull(get('run')), eff: numOrNull(get('eff')), mtr: numOrNull(get('mtr')) || 0, kg: numOrNull(get('kg')) || 0 };
+          less: INT(get('less')) || 0, run: INT(get('run')), eff: NUM(get('eff')), mtr: INT(get('mtr')) || 0, kg: NUM(get('kg')) || 0 };
       });
-      const avgT = B.filter(t => inC(t, 'avg') && /^\d+(\.\d+)?$/.test(t.str));
-      const avg = avgT.length ? +avgT[0].str : null;
+      const avgT = B.filter(t => inC(t, 'avg') && (opt.ocr ? /\d/.test(t.str) : /^\d+(\.\d+)?$/.test(t.str)));
+      const avg = opt.ocr ? NUM(avgT.sort((a, b) => a.y - b.y || a.x0 - b.x0).map(t => t.str).join(' ')) : avgT.length ? +avgT[0].str : null;
       const txt = (remA + ' ' + remB + ' ' + shifts.map(s => s.qual).join(' ')).toUpperCase();
       const running = shifts.some(s => s.run > 0);
       const status = running ? 'run' : /MACHINE\s*STOP/.test(txt) ? 'stop' : /SAMPLE|NEW DESIGN/.test(txt) ? 'sample' : 'idle';
       const mc = { m: L.m, status, yarn, remA, remB, avg, shifts };
+      if (opt.ocr) effOcrRepair(mc, fixes);
       // self-checks against the printed numbers
       for (const s of shifts) {
         if (s.run > 0 && s.eff != null) { const calc = s.run / (SHIFT_MIN - s.less) * 100; if (Math.abs(calc - s.eff) > 0.15) warnings.push(`M${L.m} shift ${s.sh}: EFF ${s.eff} does not match RUNN ${s.run} / (720 − ${s.less}) = ${calc.toFixed(2)}.`); }
@@ -1044,8 +1070,8 @@ function parseEffPdfItems(items) {
       }
       if (shifts.length !== 2) warnings.push(`M${L.m}: found ${shifts.length} shift rows (expected 2).`);
       const effs = shifts.filter(s => s.run > 0 && s.eff != null).map(s => s.eff);
-      if (avg != null && effs.length === 2 && Math.abs(avg - (effs[0] + effs[1]) / 2) > 0.1) warnings.push(`M${L.m}: AVG ${avg} is not the average of the two shifts (${effs.join(' and ')}).`);
-      if (running && avg == null) warnings.push(`M${L.m}: no AVG efficiency found.`);
+      if (mc.avg != null && effs.length === 2 && Math.abs(mc.avg - (effs[0] + effs[1]) / 2) > 0.1) warnings.push(`M${L.m}: AVG ${mc.avg} is not the average of the two shifts (${effs.join(' and ')}).`);
+      if (running && mc.avg == null) warnings.push(`M${L.m}: no AVG efficiency found.`);
       machines.push(mc);
     });
     // page grand totals
@@ -1059,14 +1085,14 @@ function parseEffPdfItems(items) {
       if (gt.mtr != null && Math.abs(gt.mtr - sm) > 1) warnings.push(`Page ${pg}: meters add up to ${Math.round(sm)} but GRAND TOTAL says ${gt.mtr}.`);
       if (gt.kg != null && Math.abs(gt.kg - sk) > 1.5) warnings.push(`Page ${pg}: weight adds up to ${sk.toFixed(1)} but GRAND TOTAL says ${gt.kg}.`);
       const avs = pm.filter(x => x.avg != null).map(x => x.avg);
-      if (gt.eff != null && avs.length && Math.abs(gt.eff - avs.reduce((a, b) => a + b, 0) / avs.length) > 0.06) warnings.push(`Page ${pg}: GRAND TOTAL efficiency ${gt.eff} differs from the machines' average.`);
+      if (!opt.ocr && gt.eff != null && avs.length && Math.abs(gt.eff - avs.reduce((a, b) => a + b, 0) / avs.length) > 0.06) warnings.push(`Page ${pg}: GRAND TOTAL efficiency ${gt.eff} differs from the machines' average.`);
     }
     pages.push(gt || { page: +pg });
   }
   const seen = {}; for (const x of machines) { if (seen[x.m]) warnings.push(`Machine ${x.m} appears twice — the later one is kept.`); seen[x.m] = 1; }
   const uniq = Object.values(Object.fromEntries(machines.map(x => [x.m, x]))).sort((a, b) => a.m - b.m);
   if (!date) warnings.push('No date found in the report.');
-  return { date, machines: uniq, pages, warnings };
+  return { date, machines: uniq, pages, warnings, fixes };
 }
 // one machine on one day → simple numbers
 function effMachineDay(mc) {
@@ -1097,7 +1123,91 @@ function effLossTags(text) {
   const codes = {}; for (const m of t.matchAll(/\b([A-Z])\s*-\s*(\d+)\b/g)) codes[m[1]] = (codes[m[1]] || 0) + +m[2];
   return { tags, codes };
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { designKey, parsePdfItems, parseHeaderPdfItems, parseSheetRows, parseEffPdfItems, effMachineDay, effLossTags, effGrade, effTier, EFFG, SHIFT_MIN, EFF_TAGS });
+
+// ---- efficiency report from an image (JPG / PNG): OCR words → pdf.js-like items in a 792-wide page ----
+// words: [{text, left, top, width, height}] in image pixels; W = image width.
+// Image mode: EFF = RUNN / (720 − LESS) and AVG = mean of the two shifts, so a lost decimal point or a misread digit can be put right.
+function effOcrRepair(mc, fixes) {
+  const r2 = v => Math.round(v * 100) / 100;
+  for (const s of mc.shifts) {
+    if (!(s.run > 0)) { if (s.eff != null && s.eff > 0 && s.eff <= 110) { const run = Math.round(s.eff * (SHIFT_MIN - s.less) / 100); if (run > 0) { s.run = run; fixes.push(`M${mc.m} shift ${s.sh}: running minutes worked out from EFF (${run}).`); } } continue; }
+    const calc = s.run / (SHIFT_MIN - s.less) * 100;
+    if (s.eff == null || isNaN(s.eff)) { s.eff = r2(calc); continue; }
+    if (s.eff > 105 && Math.abs(s.eff - 100 - calc) < 1.01) s.eff -= 100;    // a stray "1" in front (193.89)
+    const whole = !/\.\d\d$/.test(String(s.eff));   // decimals lost (93 → 93.89)
+    if (Math.abs(calc - s.eff) <= 0.15) { if (whole) s.eff = r2(calc); continue; }
+    if (Math.abs(calc - s.eff) < 1.01 && Math.floor(calc) === Math.floor(s.eff)) { s.eff = r2(calc); continue; }      // 93 → 93.89
+    const den = SHIFT_MIN - s.less, lo = whole ? s.eff - 0.15 : s.eff - 0.15, hi = whole ? s.eff + 1 : s.eff + 0.15;
+    const cand = []; for (let r = Math.ceil(lo * den / 100); r <= Math.min(SHIFT_MIN, Math.floor(hi * den / 100)); r++) if (String(r).includes(String(s.run))) cand.push(r);
+    if (cand.length === 1) { fixes.push(`M${mc.m} shift ${s.sh}: running minutes read as ${s.run}, corrected to ${cand[0]} using EFF ${s.eff}.`); s.run = cand[0]; s.eff = r2(s.run / den * 100); continue; }
+    if (calc >= 20 && calc <= 105) { fixes.push(`M${mc.m} shift ${s.sh}: EFF read as ${s.eff}, worked out as ${r2(calc)} from running minutes.`); s.eff = r2(calc); }
+    const effStr = String(s.eff).replace('.', ''), cs = String(r2(calc)).replace('.', '');
+    if (cs.startsWith(effStr.slice(0, 2))) { s.eff = r2(calc); continue; }
+  }
+  const effs = mc.shifts.filter(s => s.run > 0 && s.eff != null).map(s => s.eff);
+  if (effs.length) mc.avg = r2(effs.reduce((x, y) => x + y, 0) / effs.length);
+}
+// Remove table grid lines (long dark horizontal / vertical runs) from a grayscale image so OCR sees only the text.
+function removeGridLines(g, W, H, thr = 150) {
+  const out = new Uint8ClampedArray(g), minH = Math.round(W / 25), minV = Math.round(H / 30);
+  for (let y = 0; y < H; y++) { let s = -1; for (let x = 0; x <= W; x++) { const d = x < W && g[y * W + x] < thr; if (d && s < 0) s = x; else if (!d && s >= 0) { if (x - s >= minH) out.fill(255, y * W + s, y * W + x); s = -1; } } }
+  for (let x = 0; x < W; x++) { let s = -1; for (let y = 0; y <= H; y++) { const d = y < H && g[y * W + x] < thr; if (d && s < 0) s = y; else if (!d && s >= 0) { if (y - s >= minV) for (let k = s; k < y; k++) out[k * W + x] = 255; s = -1; } } }
+  return out;
+}
+function effOcrClean(t) {
+  t = String(t).replace(/[‘’`"“”|_=~«»{}\[\]]/g, '').replace(/^[^A-Za-z0-9.+\/-]+|[^A-Za-z0-9.%]+$/g, '').replace(/,(?=\d{2}\b)/g, '.');
+  if (/^M[CG][\sIl|!1]?[0-9IlOo|]{1,2}$/i.test(t)) t = 'MC ' + t.slice(2).trim().replace(/[Il|!]/g, '1').replace(/[Oo]/g, '0').replace(/^1(?=\d\d$)/, '');
+  if (/^SH[I1l!]?[FP]?T[\s]?[AB8]$/i.test(t)) t = 'SHIFT' + (t.slice(-1).toUpperCase() === 'A' ? 'A' : 'B');
+  if (/^\d+\.\d+\.$/.test(t)) t = t.slice(0, -1);
+  if (/^D[.,:]?N[O0]\.?$/i.test(t)) t = 'D NO';
+  t = t.replace(/\bL[Il|](?=$|[+\s/])/g, 'L1').replace(/\+L[Il|]\b/g, '+L1');
+  return t;
+}
+function effOcrItems(words, W, page) {
+  const sc = 792 / W, ws = words.map(w => ({ ...w, text: effOcrClean(w.text) })).filter(w => w.text && /[A-Za-z0-9]/.test(w.text))
+    .sort((a, b) => (a.top + a.height / 2) - (b.top + b.height / 2));
+  const lines = [];
+  for (const w of ws) { const cy = w.top + w.height / 2; let L = lines.find(l => Math.abs(l.cy - cy) < Math.max(l.h, w.height) * 0.45); if (!L) { L = { cy, h: w.height, ws: [] }; lines.push(L); } L.ws.push(w); }
+  const out = [];
+  for (const L of lines) {
+    L.ws.sort((a, b) => a.left - b.left); let cur = null;
+    for (const w of L.ws) {
+      const h = Math.min(w.height, L.h * 1.2), gap = cur ? w.left - cur.right : 1e9;
+      if (cur && (gap < h * 0.6 || (/^M[CG]$/i.test(cur.str) && /^[0-9Il|]{1,2}$/.test(w.text) && gap < h * 1.6))) { cur.str += ' ' + w.text; cur.right = w.left + w.width; cur.bot = Math.max(cur.bot, w.top + w.height); }
+      else { if (cur) out.push(cur); cur = { str: w.text, left: w.left, right: w.left + w.width, bot: w.top + w.height }; }
+    }
+    if (cur) out.push(cur);
+  }
+  const items = out.map(c => ({ str: effOcrClean(c.str), x0: c.left * sc, x1: (c.right) * sc, y: c.bot * sc - 1, page }));
+  // header words the OCR may miss or misread
+  const H = w => items.find(t => t.page === page && t.str.toUpperCase() === w);
+  const fuzzy = { OPERATOR: /^OP[EF]RAT/i, SPEED: /^SP[EF]{2}D$/i, QUALITY: /^QUAL/i, CPC: /^[CG]P[CG]$/i, YARN: /^Y[AR]RN$/i, LESS: /^L[EF]SS$/i, RUNN: /^RUN/i, EFF: /^[EF]FF$/i, AVG: /^A[VY][GC]$/i, METER: /^M[EF]T[EF]R$/i, WEIGHT: /^W[EF]IGH/i };
+  const hy = (H('RUNN') || H('OPERATOR') || {}).y;
+  for (const [k, re] of Object.entries(fuzzy)) if (!H(k)) { const f = items.find(t => t.page === page && re.test(t.str) && (hy == null || Math.abs(t.y - hy) < 14)); if (f) f.str = k; }
+  // Same template every day: place each column from the left and right "MC n" labels (read reliably even in small images).
+  const TPL = { OPERATOR: [65.5, 99.6], SPEED: [108, 127.7], QUALITY: [146.8, 175.3], CPC: [197.5, 209.7], YARN: [232.6, 250.8], LESS: [584.6, 599.5], RUNN: [613.5, 631.8], EFF: [648.2, 657.8], AVG: [677.9, 689.6], METER: [703.3, 725.3], WEIGHT: [732.2, 757.7] };
+  const mcs = items.filter(t => t.page === page && /^MC \d+$/.test(t.str)), med = a => a.sort((x, y) => x - y)[a.length >> 1];
+  const lx = mcs.filter(t => t.x0 < 300), rx = mcs.filter(t => t.x0 >= 300);
+  if (lx.length && rx.length) {
+    const L0 = med(lx.map(t => t.x0)), R0 = med(rx.map(t => t.x0)), k = (R0 - L0) / (552.7 - 38.4), X = v => L0 + (v - 38.4) * k;
+    const yH = Math.min(...mcs.map(t => t.y)) - 17 * k;
+    for (const [h, [a, b]] of Object.entries(TPL)) {
+      const f = H(h);
+      if (f && Math.abs(f.x0 - X(a)) < 14 * k) continue;
+      if (f) f.str = '~' + f.str;
+      items.push({ str: h, x0: X(a), x1: X(b), y: h === 'AVG' ? yH + 4 * k : yH, page });
+    }
+  } else {
+    const between = (k, a, b, f) => { if (!H(k) && H(a) && H(b)) { const A = H(a), B = H(b), x = A.x1 + (B.x0 - A.x1) * f; items.push({ str: k, x0: x - 8, x1: x + 8, y: A.y, page }); } };
+    between('SPEED', 'OPERATOR', 'QUALITY', 0.5); between('RUNN', 'LESS', 'EFF', 0.5); between('EFF', 'RUNN', 'AVG', 0.45); between('AVG', 'EFF', 'METER', 0.5); between('CPC', 'QUALITY', 'YARN', 0.45);
+  }
+  // a machine whose right-hand "MC n" label was missed: copy it from the left-hand label
+  const labs = items.filter(t => t.page === page && /^MC \d+$/.test(t.str)), right = labs.filter(t => t.x0 > 400), left = labs.filter(t => t.x0 <= 400);
+  if (right.length) { const rx = right.map(t => t.x0).sort((a, b) => a - b)[right.length >> 1];
+    for (const L of left) if (!right.some(R => Math.abs(R.y - L.y) < 6)) items.push({ str: L.str, x0: rx, x1: rx + 18, y: L.y, page }); }
+  return items;
+}
+if (typeof module !== 'undefined') Object.assign(module.exports, { designKey, parsePdfItems, parseHeaderPdfItems, parseSheetRows, parseEffPdfItems, effOcrItems, removeGridLines, effOcrClean, effMachineDay, effLossTags, effGrade, effTier, EFFG, SHIFT_MIN, EFF_TAGS });
 
 </script>
 <script>
@@ -1827,6 +1937,7 @@ function renderUpload() {
     ${exists ? `<div class="banner err"><b>${fmtDate(d)} is already uploaded</b> (${S.days[d].rolls.length} takas${S.days[d].source ? ' from ' + esc(S.days[d].source) : ''}${whenWho(S.days[d]) ? ', ' + whenWho(S.days[d]) : ''}). Saving this file will <b>replace</b> it — you'll be asked to confirm. If you meant a different date, press Cancel and pick the right file.</div>` : ''}
     ${S.pendingFormat && S.pendingFormat !== FACTORIES[S.factory].pdf ? `<div class="banner err"><b>Check the factory:</b> this file looks like a ${S.pendingFormat === 'f1' ? 'Factory 1' : 'Factory 2'} report, but you are uploading into <b>${FNAME()}</b>. Saving is blocked — cancel, switch factory at the top, and upload again.</div>` : ''}
     ${unknown.length ? `<div class="banner warn">Machine numbers not in the ${FNAME()} list: ${unknown.join(', ')}. They will still be saved.</div>` : ''}
+    ${P.photo ? `<div class="banner warn"><b>Read from a picture — please compare every machine in the table with the report before saving.</b> ${P.machines.length} machines read: M${P.machines.map(x => x.m).join(', M')}.${(P.fixes || []).length ? `<br>Numbers worked out from the report's own maths (marked ✎ in the table):<br>${P.fixes.slice(0, 12).map(esc).join('<br>')}` : ''}</div>` : ''}
     ${P.warnings.length ? `<div class="banner warn"><b>${P.warnings.length} check${P.warnings.length > 1 ? 's' : ''} to look at:</b><br>${P.warnings.slice(0, 8).map(esc).join('<br>')}${P.warnings.length > 8 ? '<br>…' : ''}</div>` : ''}
     ${P.status === 'preview' ? `<div class="grid kpis">
       <div class="card kpi"><div class="l">Takas found</div><div class="v">${fmt(tot.takas)}</div><div class="d">${Object.keys(ms).length} machines</div></div>
@@ -2270,7 +2381,25 @@ function repQuick(n) { const cd = checkedDates(); if (!cd.length) return; const 
 function repFileName(ext) { const R = S.rep, ms = repMacs(), k = repKind();
   if (k === 'taka') return `F${S.factory}-M${R.tmac}-taka-${R.tf}_to_${R.tt}.${ext}`;
   if (k === 'des') { const D = reportData(); const who = D.desNames.length <= 2 ? D.desNames.join('-').replace(/[^A-Za-z0-9.]+/g, '_') : D.desNames.length + '-qualities'; return `F${S.factory}-quality-${who}-${R.from}_to_${R.to}.${ext}`; } const who = ms.length === MACS().length ? 'all-machines' : ms.length <= 4 ? ms.map(m => 'M' + m).join('-') : ms.length + '-machines'; return `F${S.factory}-${who}-${R.from}_to_${R.to}.${ext}`; }
-function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_PHONE = IS_IOS || /Android/i.test(navigator.userAgent);
+function saveBlob(blob, name) {
+  if (!IS_PHONE) return saveBlobNow(blob, name);
+  const file = new File([blob], name, { type: blob.type });
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal wide"><h2 style="font-size:18px">Your file is ready</h2><div class="sub" style="font-size:14px;line-height:1.5;word-break:break-all"><b>${esc(name)}</b></div>
+    <div style="font-size:13px;line-height:1.5;margin-top:8px" class="muted">${canShare ? 'Tap <b>Save or share</b>, then pick <b>Save to Files</b>, WhatsApp or Mail.' : 'Tap <b>Open file</b>; it opens in a new tab, where you can save or share it.'}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" id="sbNo">Close</button><button class="btn primary" id="sbGo">${canShare ? 'Save or share' : 'Open file'}</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  bg.querySelector('#sbNo').onclick = close; bg.onclick = e => { if (e.target === bg) close(); };
+  bg.querySelector('#sbGo').onclick = async () => {
+    if (canShare) { try { await navigator.share({ files: [file], title: name }); close(); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    const url = URL.createObjectURL(blob); const w = window.open(url, '_blank'); if (!w) saveBlobNow(blob, name); setTimeout(() => URL.revokeObjectURL(url), 60000); close();
+  };
+}
+function saveBlobNow(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
 function reportColumns(rolls) {
   // same columns as the factory's own checking report (+ DESIGN NO once reports carry it)
   const cols = reportColumnsBase();
@@ -2289,7 +2418,7 @@ async function downloadReportPdf() {
     if (!window.PDFLib) { if (!pdfLibLoading) pdfLibLoading = loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'); await pdfLibLoading; }
     const bytes = await buildReportPdf();
     saveBlob(new Blob([bytes], { type: 'application/pdf' }), repFileName('pdf'));
-    toast('PDF downloaded');
+    if (!IS_PHONE) toast('PDF downloaded');
   } catch (e) { toast('Could not make PDF: ' + (e.message || e)); }
   b.disabled = false; b.textContent = 'Download PDF';
 }
@@ -2482,7 +2611,7 @@ async function downloadReportXlsx() {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Report');
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     saveBlob(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), repFileName('xlsx'));
-    toast('Excel downloaded');
+    if (!IS_PHONE) toast('Excel downloaded');
   } catch (e) { toast('Could not make Excel: ' + (e.message || e)); }
 }
 
@@ -2673,16 +2802,6 @@ function renderEffDay(el, head) {
   const date = S.effV.date, rows = effDayRows(date), t = effTot(rows), qd = qDateFor(date);
   const qs = Object.fromEntries(rows.map(r => [r.m, qualOf(date, r.m)]));
   const qDay = S.days[qd] && S.days[qd].rolls.length;
-  // attention list, most important first
-  const att = [];
-  const slowBad = rows.filter(r => r.status === 'run' && effGrade(r.eff) !== 'green' && qs[r.m].s && machineStatus(qs[r.m].s) !== 'green');
-  slowBad.forEach(r => att.push({ k: 0, h: `<div class="go" onclick="openEffMachine(${r.m},'${date}')"><b style="color:var(--bad)">M${r.m}</b><span><b>Slow and poor fabric</b> — ${fmt(r.eff, 1)}% efficiency, quality ${STAT_WORD[machineStatus(qs[r.m].s)].toLowerCase()} (${qs[r.m].s.red} second). ${esc(remTxt(r))}</span></div>` }));
-  rows.filter(r => r.status === 'run' && effGrade(r.eff) === 'red' && !slowBad.includes(r)).forEach(r => att.push({ k: 1, h: `<div class="go" onclick="openEffMachine(${r.m},'${date}')"><b style="color:var(--bad)">M${r.m}</b><span>only ${fmt(r.eff, 1)}% efficiency — ${esc(remTxt(r)) || 'no reason written'}</span></div>` }));
-  rows.filter(r => r.less >= 120).forEach(r => att.push({ k: 2, h: `<div class="go" onclick="openEffMachine(${r.m},'${date}')"><b style="color:var(--warn)">M${r.m}</b><span>${hrs(r.less)} written off as LESS — ${esc(remTxt(r))}</span></div>` }));
-  rows.filter(r => r.status !== 'run').forEach(r => att.push({ k: 3, h: `<div class="go" onclick="openEffMachine(${r.m},'${date}')"><b class="muted">M${r.m}</b><span>${STATUS_WORD[r.status].toLowerCase()} all day${r.mc.remA && !/^(MACHINE STOP|SAMPLE)$/i.test(r.mc.remA) ? ' — ' + esc(r.mc.remA) : ''}</span></div>` }));
-  const missing = MACS().filter(m => !rows.some(r => r.m === m));
-  if (missing.length) att.push({ k: 4, h: `<div><b class="muted">M${missing.join(', M')}</b><span>not in this efficiency report</span></div>` });
-  att.sort((a, b) => a.k - b.k);
   el.innerHTML = `${head}
   <p class="headline">Factory efficiency <b style="color:${effCol(t.eff)}">${fmt(t.eff, 1)}%</b> — <b>${t.running}</b> of ${t.machines} machines running, <b>${fmt(t.mtr)}</b> m knitted.${t.stopped + t.sample ? ` ${t.stopped ? t.stopped + ' stopped' : ''}${t.stopped && t.sample ? ', ' : ''}${t.sample ? t.sample + ' on sample' : ''}.` : ''}</p>
   <div class="effk">
@@ -2691,10 +2810,7 @@ function renderEffDay(el, head) {
     <div class="t"><div class="n">${fmt(t.mtr)}<small>m</small></div><div class="w">Metres knitted</div></div>
     <div class="t"><div class="n">${fmt(t.kg)}<small>kg</small></div><div class="w">Fabric weight</div></div></div>
   <div class="card" style="margin-bottom:14px;padding:10px 14px">${lagSwitch()}<div class="sub" style="margin-top:4px">${qDay ? `Quality chips use the rolls checked on <b>${fmtDate(qd)}</b>.` : `No checking report for <b>${fmtDate(qd)}</b> yet — quality chips will fill in once it is uploaded.`}</div></div>
-  <div class="grid two" style="align-items:start">
-    <div class="card"><h2>Machines</h2>${effLegend}<div class="wall">${rows.map(r => ecard(r, qs[r.m], `openEffMachine(${r.m},'${date}')`)).join('')}</div></div>
-    <div class="card"><h2>Needs attention</h2><div class="attn">${att.length ? att.map(a => a.h).join('') : '<div><span style="color:var(--ok)">All machines ran well.</span></div>'}</div></div>
-  </div>
+  <div class="card"><h2>Machines</h2>${effLegend}<div class="wall">${rows.map(r => ecard(r, qs[r.m], `openEffMachine(${r.m},'${date}')`)).join('')}</div></div>
   <div class="toggle"><button class="btn" onclick="S.effV.detail=!S.effV.detail;render()">${S.effV.detail ? 'Hide full report ▴' : 'Show full report ▾'}</button></div>
   ${S.effV.detail ? effFullTable(rows, qs) : ''}
   ${effTrendCard(date)}`;
@@ -2870,12 +2986,46 @@ function scatterChart(host, pts, o) {
 
 // ---------- UPLOAD ----------
 const OTHER_ONLY = f => { const mine = new Set(FACTORIES[f].machines); return Object.keys(FACTORIES).filter(k => +k !== +f).flatMap(k => FACTORIES[k].machines).filter(m => !mine.has(m)); };
-async function handleEffFile(file) {
-  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { S.effPending = { status: 'error', msg: 'Please choose the efficiency report PDF.' }; renderEffUpload(); return; }
-  S.effPending = { status: 'reading', name: file.name }; renderEffUpload();
+// Efficiency report as a picture (JPG / PNG / WhatsApp image): clean the grid lines, read the words with their positions, then use the same parser as the PDF.
+async function readEffImage(file, onStep) {
+  onStep('Loading the reader…'); await loadTesseract();
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not open the picture')); i.src = url; });
+  const worker = await Tesseract.createWorker('eng');
   try {
-    const res = parseEffPdfItems(await readPdfItems(file));
-    if (!res.machines.length) throw new Error('No machines found. Is this the daily knitting efficiency report (columns OPERATOR, SPEED, RUNN MIN, EFF, METER, WEIGHT)?');
+    await worker.setParameters({ tessedit_pageseg_mode: '11' });
+    const pass = async tw => {
+      const sc = Math.min(3, tw / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      const id = x.getImageData(0, 0, c.width, c.height), d = id.data, n = c.width * c.height, g = new Uint8ClampedArray(n);
+      for (let i = 0; i < n; i++) g[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+      const o = removeGridLines(g, c.width, c.height);
+      for (let i = 0; i < n; i++) { d[4 * i] = d[4 * i + 1] = d[4 * i + 2] = o[i]; d[4 * i + 3] = 255; }
+      x.putImageData(id, 0, 0);
+      const { data } = await worker.recognize(c, {}, { text: true, blocks: true });
+      const ws = data.words && data.words.length ? data.words : (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+      const words = ws.map(w => ({ text: w.text, left: w.bbox.x0, top: w.bbox.y0, width: w.bbox.x1 - w.bbox.x0, height: w.bbox.y1 - w.bbox.y0 }));
+      return parseEffPdfItems(effOcrItems(words, c.width, 1), { ocr: true });
+    };
+    const score = r => r.machines.filter(m => m.shifts.length === 2).length * 10 - r.warnings.length * 2 - (r.fixes || []).length;
+    onStep('Reading the numbers (about 20 seconds)…');
+    let r = await pass(img.width >= 2000 ? Math.min(img.width, 3000) : 2200);
+    if (!r.machines.length || r.warnings.length || r.machines.some(m => m.shifts.length !== 2)) {
+      onStep('Reading it once more at a different size…');
+      const r2 = await pass(2800);
+      if (score(r2) > score(r)) r = r2;
+    }
+    return r;
+  } finally { await worker.terminate(); URL.revokeObjectURL(url); }
+}
+async function handleEffFile(file) {
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', isImg = /^image\//.test(file.type) || /\.(jpe?g|png|webp|heic)$/i.test(file.name);
+  if (!isPdf && !isImg) { S.effPending = { status: 'error', msg: 'Please choose the efficiency report — a PDF, or a JPG / PNG picture of it.' }; renderEffUpload(); return; }
+  S.effPending = { status: 'reading', name: file.name, step: isPdf ? 'Reading PDF…' : 'Opening the picture…' }; renderEffUpload();
+  try {
+    const res = isPdf ? parseEffPdfItems(await readPdfItems(file)) : await readEffImage(file, st => { if (S.effPending && S.effPending.status === 'reading') { S.effPending.step = st; renderEffUpload(); } });
+    res.photo = !isPdf;
+    if (!res.machines.length) throw new Error(isPdf ? 'No machines found. Is this the daily knitting efficiency report (columns OPERATOR, SPEED, RUNN MIN, EFF, METER, WEIGHT)?' : 'Could not read machine rows from this picture. Use a sharp, straight picture of the full page (a screenshot or the WhatsApp “HD” photo works best), or upload the PDF.');
     const ms = res.machines.map(x => x.m), unknown = ms.filter(m => !MACS().includes(m)), other = ms.filter(m => OTHER_ONLY(S.factory).includes(m));
     S.effPending = { status: 'preview', name: file.name, ...res, date: res.date || '', unknown, wrongFactory: other.length > 0 && other.length >= unknown.length && unknown.length >= Math.max(1, ms.length / 4) };
   } catch (e) { S.effPending = { status: 'error', msg: e.message || String(e) }; }
@@ -2886,9 +3036,9 @@ function renderEffUpload() {
   if (!canW()) { el.innerHTML = `<div class="card empty"><b>View-only access</b>Ask the admin to tick ${FNAME()} for you on the Access tab.</div>`; return; }
   if (S.effMissing) { el.innerHTML = setupBanner(); return; }
   const P = S.effPending; let body = '';
-  if (!P) body = `<label class="drop" id="edrop"><input type="file" accept=".pdf" hidden id="efile"><b>Drop the daily efficiency report here</b><div class="sub" style="margin-top:6px">PDF “KNITTING” sheet with OPERATOR · SPEED · LESS · RUNN MIN · EFF · METER · WEIGHT · ${FNAME()}</div><div style="margin-top:14px"><span class="btn primary" style="display:inline-block">Choose file</span></div></label>
-    <div class="banner" style="margin-top:14px">If the report comes as two separate PDFs (page 1 and page 2), upload both — the second one is added to the same day.</div>`;
-  else if (P.status === 'reading') body = `<div class="card empty"><b>Reading ${esc(P.name)}…</b></div>`;
+  if (!P) body = `<label class="drop" id="edrop"><input type="file" accept=".pdf,image/*" hidden id="efile"><b>Drop the daily efficiency report here</b><div class="sub" style="margin-top:6px">PDF, or a JPG / PNG picture of the “KNITTING” sheet (OPERATOR · SPEED · LESS · RUNN MIN · EFF · METER · WEIGHT) · ${FNAME()}</div><div style="margin-top:14px"><span class="btn primary" style="display:inline-block">Choose file</span></div></label>
+    <div class="banner" style="margin-top:14px">If the report comes as two separate files or pictures (page 1 and page 2), upload both — the second one is added to the same day. For pictures: the full page, straight and sharp; a screenshot of the PDF reads best.</div>`;
+  else if (P.status === 'reading') body = `<div class="card empty"><b>Reading ${esc(P.name)}…</b>${esc(P.step || '')}</div>`;
   else if (P.status === 'error') body = `<div class="banner err">${esc(P.msg)}</div><button class="btn" onclick="S.effPending=null;renderEffUpload()">Try another file</button>`;
   else {
     const rows = P.machines.map(effMachineDay), t = effTot(rows), ex = P.date && S.eff[P.date];
@@ -2898,13 +3048,14 @@ function renderEffUpload() {
       <label class="row" style="font-size:13px">Report date <input type="date" value="${P.date}" onchange="S.effPending.date=this.value;renderEffUpload()"></label></div>
     ${P.wrongFactory ? `<div class="banner err"><b>Check the factory:</b> machines ${P.unknown.join(', ')} are not ${FNAME()} machines. Saving is blocked — switch factory at the top and upload again.</div>` : P.unknown.length ? `<div class="banner warn">Machine numbers not in the ${FNAME()} list: ${P.unknown.join(', ')}. They will still be saved.</div>` : ''}
     ${ex ? `<div class="banner ${adds ? '' : 'err'}">${adds ? `<b>${fmtDate(P.date)} already has ${exMs.length} machines</b> (M${exMs.join(', M')}). This file has different machines, so they will be <b>added</b> to the same day.` : `<b>${fmtDate(P.date)} is already uploaded</b> (${exMs.length} machines${ex.source ? ' from ' + esc(ex.source) : ''}${whenWho(ex) ? ', ' + whenWho(ex) : ''}). Machines M${overlap.join(', M')} will be <b>replaced</b> — you'll be asked to confirm.`}</div>` : ''}
+    ${P.photo ? `<div class="banner warn"><b>Read from a picture — please compare every machine in the table with the report before saving.</b> ${P.machines.length} machines read: M${P.machines.map(x => x.m).join(', M')}.${(P.fixes || []).length ? `<br>Numbers worked out from the report's own maths (marked ✎ in the table):<br>${P.fixes.slice(0, 12).map(esc).join('<br>')}` : ''}</div>` : ''}
     ${P.warnings.length ? `<div class="banner warn"><b>${P.warnings.length} check${P.warnings.length > 1 ? 's' : ''} to look at:</b><br>${P.warnings.slice(0, 10).map(esc).join('<br>')}</div>` : `<div class="banner" style="background:var(--okbg);border-color:#a7f3d0;color:#065f46">✓ Every shift's EFF matches its running minutes${pgOk ? `, and metres, weight and efficiency match the GRAND TOTAL on ${pgOk === 1 ? 'the page' : 'all ' + pgOk + ' pages'}` : ''}.</div>`}
     <div class="effk"><div class="t ${effTier(t.eff) ? 'e' + effTier(t.eff) : ''}"><div class="n">${fmt(t.eff, 2)}%</div><div class="w">Efficiency</div></div>
       <div class="t"><div class="n">${t.running}<small>of ${t.machines}</small></div><div class="w">Machines running</div></div>
       <div class="t"><div class="n">${fmt(t.mtr)}<small>m</small></div><div class="w">Metres</div></div>
       <div class="t"><div class="n">${fmt(t.kg, 1)}<small>kg</small></div><div class="w">Weight</div></div></div>
-    <div class="card" style="margin-bottom:14px"><h2>What was read</h2><div class="tbl-wrap" style="max-height:420px"><table><thead><tr><th>Mac</th><th>Shift A</th><th class="n">Eff A</th><th>Shift B</th><th class="n">Eff B</th><th class="n">Avg</th><th class="n">Less</th><th class="n">Metres</th><th class="n">Kg</th><th>Remarks</th></tr></thead><tbody>
-    ${rows.map(r => { const [a, b] = r.mc.shifts; return `<tr><td><b>M${r.m}</b></td><td>${esc(a && a.op) || `<span class="muted">${STATUS_WORD[r.status]}</span>`}</td><td class="n">${a && a.eff != null ? fmt(a.eff, 2) : '–'}</td><td>${esc(b && b.op) || ''}</td><td class="n">${b && b.eff != null ? fmt(b.eff, 2) : '–'}</td><td class="n"><b style="color:${effCol(r.eff)}">${r.eff != null ? fmt(r.eff, 2) : '–'}</b></td><td class="n">${r.less || ''}</td><td class="n">${fmt(r.mtr)}</td><td class="n">${fmt(r.kg, 1)}</td><td class="muted" style="white-space:normal;font-size:12px;max-width:280px">${esc(remTxt(r))}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div class="card" style="margin-bottom:14px"><h2>What was read</h2><div class="tbl-wrap" style="max-height:420px"><table><thead><tr><th>Mac</th><th>Design</th><th>Shift A</th><th class="n">Eff A</th><th>Shift B</th><th class="n">Eff B</th><th class="n">Avg</th><th class="n">Less</th><th class="n">Metres</th><th class="n">Kg</th><th>Remarks</th></tr></thead><tbody>
+    ${rows.map(r => { const [a, b] = r.mc.shifts, fx = (P.fixes || []).some(f => f.startsWith(`M${r.m} `)); return `<tr><td><b>M${r.m}</b>${fx ? ' <span title="corrected from the report maths">✎</span>' : ''}</td><td>${esc(effDesigns(r.mc).join(' / ')) || '–'}</td><td>${esc(a && a.op) || `<span class="muted">${STATUS_WORD[r.status]}</span>`}</td><td class="n">${a && a.eff != null ? fmt(a.eff, 2) : '–'}</td><td>${esc(b && b.op) || ''}</td><td class="n">${b && b.eff != null ? fmt(b.eff, 2) : '–'}</td><td class="n"><b style="color:${effCol(r.eff)}">${r.eff != null ? fmt(r.eff, 2) : '–'}</b></td><td class="n">${r.less || ''}</td><td class="n">${fmt(r.mtr)}</td><td class="n">${fmt(r.kg, 1)}</td><td class="muted" style="white-space:normal;font-size:12px;max-width:280px">${esc(remTxt(r))}</td></tr>`; }).join('')}</tbody></table></div></div>
     <div class="row">${P.wrongFactory || !P.date ? '' : `<button class="btn primary" id="effSave" onclick="commitEff()">Save efficiency report</button>`}<button class="btn" onclick="S.effPending=null;renderEffUpload()">Cancel</button></div>`;
   }
   const list = effDates().slice().reverse().slice(0, 40);
@@ -3104,7 +3255,7 @@ function donutSvg(parts, total, sub) {
 }
 function stackCols(host, items, o = {}) {
   if (!host) return; if (!items.length) { host.innerHTML = '<div class="muted">No data</div>'; return; }
-  const W = Math.max(host.clientWidth || 520, 300), H = o.h || 230, pl = 36, pr = 8, pt = 12, pb = 28;
+  const W = Math.max(host.clientWidth || 520, 300), H = o.h || 230, pl = 44, pr = 8, pt = 12, pb = 28;
   const max = o.pct ? 100 : Math.max(...items.map(it => it.parts.reduce((a, p) => a + p.v, 0)), 1);
   const tk = o.pct ? [0, 25, 50, 75, 100] : niceTicks(max, 4), mx = tk[tk.length - 1];
   const bw = Math.min(46, (W - pl - pr) / items.length * 0.62), step = (W - pl - pr) / items.length, Y = v => pt + (1 - v / mx) * (H - pt - pb);
@@ -3458,8 +3609,8 @@ function renderBoard() {
       <div class="facpick">${Object.keys(FACTORIES).map(f => `<button class="${+f === S.factory ? 'on' : ''}" onclick="setFactory(${f})">${FACTORIES[f].name}</button>`).join('')}</div>
       <div class="pills">${qb.map(([k, l]) => `<button class="${S.brd.quick === k ? 'on' : ''}" onclick="S.brd.quick='${k}';render()">${l}</button>`).join('')}</div>
       <div class="row" style="align-items:flex-end;gap:10px"><label class="flab">From<input type="date" id="brdF" value="${R.from}"></label><label class="flab">To<input type="date" id="brdT" value="${R.to}"></label><button class="btn" onclick="S.brd.quick='custom';S.brd.from=$('#brdF').value;S.brd.to=$('#brdT').value;render()">Show report</button></div></div>
-    <div class="brdctl-r"><div class="row"><button class="btn primary" onclick="printBoard('board')">PDF for the board</button><button class="btn" onclick="printBoard('company')">PDF for the company</button></div>
-      <div class="sub" style="text-align:right;max-width:330px">Board: header and sections 1–3. Company: the full report. In the print window choose “Save as PDF”.</div></div></div>` : '';
+    <div class="brdctl-r"><div class="row"><button class="btn primary" id="bpdfB" onclick="boardPdf('board')">PDF for the board</button><button class="btn" id="bpdfC" onclick="boardPdf('company')">PDF for the company</button></div>
+      <div class="sub" style="text-align:right;max-width:330px">Board: header and sections 1–3. Company: the full report. Makes an A4 PDF file${IS_PHONE ? ' you can save to Files or send on WhatsApp' : ''}.</div></div></div>` : '';
   if (!R) { el.innerHTML = `<div class="card empty"><b>No checking reports yet</b>The board report fills in once reports are uploaded.</div>`; return; }
   const A = brdData(R.from, R.to), P = brdData(R.pfrom, R.pto), t = A.t, p = P.t, hasP = p.takas > 0;
   if (!A.days.length) { el.innerHTML = controls + `<div class="card empty"><b>No checking reports between ${shortRange(R.from, R.to)}</b>Pick another period.</div>`; return; }
@@ -3575,6 +3726,74 @@ function brdHBars(host, items) {
   if (!host) return; const mx = Math.max(...items.map(i => i.v), 1);
   host.innerHTML = items.map(it => `<div class="hbar"><span class="hl">${esc(it.label)}</span><span class="ht2"><i style="width:${it.v / mx * 100}%;background:${it.color}"></i></span><span class="hv2">${it.val}</span></div>`).join('');
 }
+let h2iLoading = null;
+async function boardPdf(kind) {
+  if (S.pdfBusy) return; S.pdfBusy = true;
+  const btn = $(kind === 'board' ? '#bpdfB' : '#bpdfC'), label = btn ? btn.textContent : '';
+  const ov = document.createElement('div'); ov.className = 'modal-bg'; ov.style.zIndex = 9999;
+  ov.innerHTML = `<div class="modal" style="text-align:center"><h2 style="font-size:18px">Making the PDF…</h2><div class="sub" id="pdfStep">Laying out the pages</div></div>`;
+  document.body.appendChild(ov);
+  const step = t => { const e = ov.querySelector('#pdfStep'); if (e) e.textContent = t; };
+  const html = document.documentElement, prevTheme = html.dataset.theme;
+  const restore = () => { html.classList.remove('cap'); document.body.classList.remove('printing', 'print-board', 'print-company'); if (prevTheme == null) delete html.dataset.theme; else html.dataset.theme = prevTheme; render(); };
+  try {
+    if (!window.PDFLib) { if (!pdfLibLoading) pdfLibLoading = loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'); await pdfLibLoading; }
+    if (!window.htmlToImage) { if (!h2iLoading) h2iLoading = loadScript('https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/dist/html-to-image.js'); await h2iLoading; }
+    html.dataset.theme = 'light'; html.classList.add('cap'); document.body.classList.add('printing', 'print-' + kind);
+    render();   // charts redraw at the 1120 px page width
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const docEl = $('#boardDoc'); if (!docEl) throw new Error('Open the Board report first.');
+    // blocks that are kept whole where possible
+    const blocks = [];
+    const add = el => { if (!el || getComputedStyle(el).display === 'none' || !el.offsetHeight) return; if (el.classList.contains('co-only')) { [...el.children].forEach(add); return; } blocks.push(el); };
+    [...docEl.children].forEach(add);
+    const W = docEl.getBoundingClientRect().width;
+    // A4 landscape in points, 22 pt margin, footer line
+    const PW = 841.89, PH = 595.28, M = 22, FOOT = 16, sc = (PW - 2 * M) / W, pageCss = (PH - 2 * M - FOOT) / sc, GAP = 12;
+    let fontCSS = ''; try { fontCSS = await htmlToImage.getFontEmbedCSS(docEl); } catch (e) {}
+    const opts = { pixelRatio: 2, backgroundColor: '#ffffff', cacheBust: false, fontEmbedCSS: fontCSS, skipFonts: !fontCSS };
+    try { await htmlToImage.toCanvas(blocks[0], opts); } catch (e) {}   // first pass warms up images and fonts (Safari)
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
+    let page = null, y = 0;   // y = CSS px used on the current page
+    const newPage = () => { page = pdf.addPage([PW, PH]); y = 0; };
+    const put = async (canvas, cssH) => {
+      const jpg = await pdf.embedJpg(await new Promise(r => canvas.toBlob(b => b.arrayBuffer().then(r), 'image/jpeg', 0.9)));
+      page.drawImage(jpg, { x: M, y: PH - M - (y + cssH) * sc, width: W * sc, height: cssH * sc }); y += cssH + GAP;
+    };
+    for (let i = 0; i < blocks.length; i++) {
+      step(`Drawing part ${i + 1} of ${blocks.length}`);
+      const el = blocks[i], h = el.getBoundingClientRect().height;
+      if (!page || (y > 0 && y + h > pageCss && h <= pageCss)) newPage();
+      const ratio = Math.min(2, Math.sqrt(14e6 / (el.offsetWidth * el.offsetHeight)));   // iPhone canvas limit ~16 Mpx
+      const cv = await htmlToImage.toCanvas(el, { ...opts, pixelRatio: ratio, width: el.offsetWidth, height: el.offsetHeight });
+      if (h <= pageCss - y + 0.5) { await put(cv, h); continue; }
+      // taller than the space left: cut between table rows / list lines
+      const top0 = el.getBoundingClientRect().top;
+      const cuts = [...el.querySelectorAll('tr, li, .hbar')].map(r => r.getBoundingClientRect().bottom - top0).filter(v => v > 0 && v < h).sort((a, b) => a - b);
+      let from = 0;
+      if (y > 0 && pageCss - y < pageCss * 0.45) newPage();   // a long table starts on a fresh page unless there is real room
+      while (from < h - 1) {
+        if (y > 0 && pageCss - y < 120) newPage();
+        const room = pageCss - y; let to = from + room;
+        if (to < h) { const c = cuts.filter(v => v > from + 60 && v <= to); if (c.length) to = c[c.length - 1]; } else to = h;
+        const part = document.createElement('canvas'); part.width = cv.width; part.height = Math.max(1, Math.round((to - from) * ratio));
+        const cx = part.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, part.width, part.height); cx.drawImage(cv, 0, Math.round(from * ratio), cv.width, part.height, 0, 0, part.width, part.height);
+        await put(part, to - from); from = to;
+        if (from < h - 1) newPage();
+      }
+    }
+    const pages = pdf.getPages(), R = brdRange();
+    pages.forEach((pg, i) => { const t = `Gopi Knitts · ${FNAME()} fabric quality report · ${R ? shortRange(R.from, R.to) : ''}`; pg.drawText(t, { x: M, y: M - 6, size: 8, font, color: rgb(0.45, 0.48, 0.55) }); const n = `Page ${i + 1} of ${pages.length}`; pg.drawText(n, { x: PW - M - font.widthOfTextAtSize(n, 8), y: M - 6, size: 8, font, color: rgb(0.45, 0.48, 0.55) }); });
+    pdf.setTitle(`${FNAME()} quality report`);
+    const bytes = await pdf.save();
+    restore(); ov.remove();
+    const name = `${FNAME().replace(/\s+/g, '')}-quality-${kind}-${R ? R.from + '_to_' + R.to : todayISO()}.pdf`;
+    saveBlob(new Blob([bytes], { type: 'application/pdf' }), name);
+    if (!IS_PHONE) toast('PDF downloaded');
+  } catch (e) { restore(); ov.remove(); toast('Could not make the PDF: ' + (e.message || e)); }
+  S.pdfBusy = false;
+}
 function printBoard(kind) {
   const prevTheme = document.documentElement.dataset.theme;
   document.documentElement.dataset.theme = 'light';
@@ -3583,7 +3802,10 @@ function printBoard(kind) {
   const done = () => { document.body.classList.remove('printing', 'print-board', 'print-company'); document.documentElement.dataset.theme = prevTheme; window.removeEventListener('afterprint', done); render(); };
   window.addEventListener('afterprint', done);
   const title = document.title; document.title = `${FNAME()} quality report ${kind === 'board' ? '(board)' : '(company)'}`;
-  setTimeout(() => { window.print(); document.title = title; }, 120);
+  void document.body.offsetHeight;   // force layout now
+  window.print();
+  setTimeout(() => { document.title = title; }, 500);
+  if (IS_PHONE) setTimeout(() => document.addEventListener('pointerdown', function once() { document.removeEventListener('pointerdown', once); if (document.body.classList.contains('printing')) done(); }), 1000);
 }
 
 
