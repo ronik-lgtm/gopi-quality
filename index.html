@@ -1009,8 +1009,80 @@ const EFFG = { gold: 95, good: 85, low: 80 };   // efficiency: golden > 95 %, gr
 function effGrade(v) { if (v == null || isNaN(v)) return null; return v > EFFG.good ? 'green' : v >= EFFG.low ? 'orange' : 'red'; }
 function effTier(v) { const g = effGrade(v); return g === 'green' && v > EFFG.gold ? 'gold' : g; }   // colour shown on screen
 const numOrNull = s => { const v = parseFloat(String(s).replace(/,/g, '')); return isNaN(v) ? null : v; };
+// Factory 2 layout: "MACHINE EFFICIENCY REPORT ~ GKPL" — machine blocks labelled "MC6" on the left, columns
+// OPERATOR · SPEED · QUALITY · CORSE · YARN · DAY SHIFT A · NIGHT SHIFT B · MC · LESS · RUNN · EFF · AVG · METER · WEIGHT. Page 2 has no header row.
+function isGkplEff(items) { return items.some(t => /MACHINE EFFICIENCY REPORT/i.test(t.str || '')) || (items.some(t => /^CORSE$/i.test((t.str || '').trim())) && items.some(t => /^DAY SHIFT A$/i.test((t.str || '').trim()))); }
+function parseEffGkplItems(items) {
+  const byPage = {}; for (const t of items) if (t.str && t.str.trim()) (byPage[t.page] ||= []).push({ ...t, str: t.str.trim().replace(/\s+/g, ' '), cx: (t.x0 + t.x1) / 2 });
+  const machines = [], warnings = [], fixes = []; let date = null, cols = null, tot = null, hdr = null;
+  const mid = (a, b) => (a + b) / 2;
+  for (const pg of Object.keys(byPage).sort((a, b) => a - b)) {
+    const T = byPage[pg], H = w => T.find(t => t.str.toUpperCase() === w);
+    // report date: the topmost "DATE :- dd/mm/yyyy" (the lower one is the date it was generated)
+    const DRX = /(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/;
+    const dts = T.filter(t => /^DATE\b/i.test(t.str) && DRX.test(t.str)).sort((a, b) => a.y - b.y);
+    if (dts.length && !date) { const m = dts[0].str.match(DRX); date = toISO(m[1], m[2], m[3]); }
+    const tm = T.find(t => /^TOTAL\s*:-?\s*[\d.]+\s*\.?\s*MTR/i.test(t.str)), tk = T.find(t => /^TOTAL\s*:-?\s*[\d.]+\s*KG/i.test(t.str));
+    if (tm || tk) tot = { mtr: tm ? +tm.str.match(/[\d.]+(?=\s*\.?\s*MTR)/i)[0].replace(/\.$/, '') : null, kg: tk ? +tk.str.match(/[\d.]+(?=\s*KG)/i)[0] : null };
+    const hOp = H('OPERATOR'), hSp = H('SPEED'), hQ = H('QUALITY'), hC = H('CORSE'), hY = H('YARN'), hDA = H('DAY SHIFT A'), hNB = H('NIGHT SHIFT B'),
+      hLess = H('LESS'), hRun = H('RUNN'), hEff = H('EFF'), hAvg = H('AVG'), hMtr = H('METER'), hWt = H('WEIGHT');
+    if (hOp && hSp && hQ && hC && hY && hDA && hNB && hLess && hRun && hEff && hAvg && hMtr && hWt) {
+      const hMc2 = T.filter(t => t.str === 'MC' && Math.abs(t.y - hRun.y) < 4).sort((a, b) => b.x0 - a.x0)[0];
+      const remEnd = hMc2 ? hMc2.x0 - 2 : hLess.x0 - 12;
+      cols = { op: [hOp.x0 - 12, mid(hOp.x1, hSp.x0)], speed: [mid(hOp.x1, hSp.x0), mid(hSp.x1, hQ.x0)], qual: [mid(hSp.x1, hQ.x0), mid(hQ.x1, hC.x0)], cpc: [mid(hQ.x1, hC.x0), mid(hC.x1, hY.x0)],
+        yarn: [mid(hC.x1, hY.x0), mid(hY.x1, hDA.x0)], remA: [mid(hY.x1, hDA.x0), mid(hDA.x1, hNB.x0)], remB: [mid(hDA.x1, hNB.x0), remEnd], mcR: [remEnd, mid(hMc2 ? hMc2.x1 : remEnd + 12, hLess.x0)],
+        less: [mid(hMc2 ? hMc2.x1 : remEnd + 12, hLess.x0), mid(hLess.x1, hRun.x0)], run: [mid(hLess.x1, hRun.x0), mid(hRun.x1, hEff.x0)], eff: [mid(hRun.x1, hEff.x0), mid(hEff.x1, hAvg.x0)],
+        avg: [mid(hEff.x1, hAvg.x0), mid(hAvg.x1, hMtr.x0)], mtr: [mid(hAvg.x1, hMtr.x0), mid(hMtr.x1, hWt.x0)], kg: [mid(hMtr.x1, hWt.x0), 1e9] };
+      hdr = hRun.y;
+    }
+    if (!cols) continue;
+    const top = hRun && Math.abs((hRun.y || 0) - (hdr || 0)) < 1 && T.includes(hRun) ? hRun.y + 6 : 0;
+    const inC = (t, c) => t.cx >= cols[c][0] && t.cx < cols[c][1];
+    const labs = T.filter(t => t.y > top && /^MC\s*\d+$/i.test(t.str) && t.x0 < cols.op[0] + 12).map(t => ({ m: +t.str.match(/\d+/)[0], y: t.y })).sort((a, b) => a.y - b.y);
+    labs.forEach((L, i) => {
+      const y0 = i ? L.y - 4 : top, y1 = i + 1 < labs.length ? labs[i + 1].y - 4 : 1e9;
+      const B = T.filter(t => t.y >= y0 && t.y < y1 && !(Math.abs(t.y - L.y) < 0.5 && /^MC\s*\d+$/i.test(t.str)));
+      const textIn = c => B.filter(t => inC(t, c)).sort((a, b) => a.y - b.y || a.x0 - b.x0).map(t => t.str).join(' ').replace(/\s+/g, ' ').trim();
+      const yarn = B.filter(t => inC(t, 'yarn')).sort((a, b) => a.y - b.y).map(t => t.str).join(' · ');
+      const remA = textIn('remA'), remB = textIn('remB');
+      const shiftLabs = B.filter(t => /^SHIFT\s*[AB]$/i.test(t.str)).sort((a, b) => a.y - b.y);
+      const shifts = shiftLabs.map(S0 => {
+        const R = B.filter(t => Math.abs(t.y - S0.y) <= 3 || (inC(t, 'eff') && t.y - S0.y > 0 && t.y - S0.y <= 4.5));
+        const get = c => R.filter(t => inC(t, c)).map(t => t.str).join(' ').trim();
+        const q = get('qual'), stopQ = /^MC\s*STOP$/i.test(q);
+        return { sh: S0.str.slice(-1).toUpperCase(), team: '', op: get('op'), speed: numOrNull(get('speed')), qual: stopQ ? '' : q, cpc: get('cpc'),
+          less: numOrNull(get('less')) || 0, run: numOrNull(get('run')), eff: numOrNull(get('eff')), mtr: numOrNull(get('mtr')) || 0, kg: numOrNull(get('kg')) || 0, stopQ };
+      });
+      const avgT = B.filter(t => inC(t, 'avg') && /^\d+(\.\d+)?$/.test(t.str));
+      const avg = avgT.length ? +avgT[0].str : null;
+      const running = shifts.some(s => s.run > 0);
+      const txt = (remA + ' ' + remB).toUpperCase();
+      const status = running ? 'run' : shifts.some(s => s.stopQ) || /MC\s*STOP|MACHINE\s*STOP/.test(txt) ? 'stop' : /SAMPLE|NEW DESIGN/.test(txt) ? 'sample' : 'idle';
+      shifts.forEach(s => delete s.stopQ);
+      for (const s of shifts) {
+        if (s.run > 0 && s.eff != null) { const calc = s.run / (SHIFT_MIN - s.less) * 100; if (Math.abs(calc - s.eff) > 0.15) warnings.push(`M${L.m} shift ${s.sh}: EFF ${s.eff} does not match RUNN ${s.run} / (720 − ${s.less}) = ${calc.toFixed(2)}.`); }
+        if (s.run > SHIFT_MIN || s.run + s.less > SHIFT_MIN + 1) warnings.push(`M${L.m} shift ${s.sh}: running ${s.run} + less ${s.less} minutes is more than 720.`);
+      }
+      if (shifts.length !== 2) warnings.push(`M${L.m}: found ${shifts.length} shift rows (expected 2).`);
+      const effs = shifts.filter(s => s.run > 0 && s.eff != null).map(s => s.eff);
+      if (avg != null && effs.length === 2 && Math.abs(avg - (effs[0] + effs[1]) / 2) > 0.1) warnings.push(`M${L.m}: AVG ${avg} is not the average of the two shifts (${effs.join(' and ')}).`);
+      if (running && avg == null) warnings.push(`M${L.m}: no AVG efficiency found.`);
+      machines.push({ m: L.m, status, yarn, remA, remB, avg, shifts });
+    });
+  }
+  if (tot) {
+    const sm = machines.reduce((a, x) => a + x.shifts.reduce((b, s) => b + s.mtr, 0), 0), sk = machines.reduce((a, x) => a + x.shifts.reduce((b, s) => b + s.kg, 0), 0);
+    if (tot.mtr != null && Math.abs(tot.mtr - sm) > 1) warnings.push(`Meters add up to ${Math.round(sm)} but the report TOTAL says ${tot.mtr}.`);
+    if (tot.kg != null && Math.abs(tot.kg - sk) > 1.5) warnings.push(`Weight adds up to ${sk.toFixed(1)} but the report TOTAL says ${tot.kg}.`);
+  }
+  const seen = new Set(), uniq = [];
+  for (const m of machines) { if (seen.has(m.m)) { warnings.push(`M${m.m} appears twice — kept the first.`); continue; } seen.add(m.m); uniq.push(m); }
+  uniq.sort((a, b) => a.m - b.m);
+  return { date, machines: uniq, pages: Object.keys(byPage).map(Number), warnings, fixes, totals: tot, format: 'gkpl' };
+}
 function parseEffPdfItems(items, opt = {}) {
   const fixes = [];
+  if (!opt.ocr && isGkplEff(items)) return parseEffGkplItems(items);
   const byPage = {}; for (const t of items) if (t.str && t.str.trim()) (byPage[t.page] ||= []).push({ ...t, str: t.str.trim().replace(/\s+/g, ' '), cx: (t.x0 + t.x1) / 2 });
   const machines = [], pages = [], warnings = []; let date = null;
   for (const pg of Object.keys(byPage).sort((a, b) => a - b)) {
@@ -1207,7 +1279,7 @@ function effOcrItems(words, W, page) {
     for (const L of left) if (!right.some(R => Math.abs(R.y - L.y) < 6)) items.push({ str: L.str, x0: rx, x1: rx + 18, y: L.y, page }); }
   return items;
 }
-if (typeof module !== 'undefined') Object.assign(module.exports, { designKey, parsePdfItems, parseHeaderPdfItems, parseSheetRows, parseEffPdfItems, effOcrItems, removeGridLines, effOcrClean, effMachineDay, effLossTags, effGrade, effTier, EFFG, SHIFT_MIN, EFF_TAGS });
+if (typeof module !== 'undefined') Object.assign(module.exports, { designKey, parsePdfItems, parseHeaderPdfItems, parseSheetRows, parseEffPdfItems, parseEffGkplItems, effOcrItems, removeGridLines, effOcrClean, effMachineDay, effLossTags, effGrade, effTier, EFFG, SHIFT_MIN, EFF_TAGS });
 
 </script>
 <script>
