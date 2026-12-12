@@ -531,6 +531,11 @@ html[data-theme=dark] .effk .t.egold .n{color:#E8B923}
 html[data-theme=dark] #nav a.on{background:rgba(37,99,235,.14);border-color:#3B82F6}
 .facsw button.on{background:#2563EB;color:#fff}
 /* print: A4 landscape like the samples */
+/* action buttons stay visible at the right edge of wide tables (no sideways scrolling needed) */
+.stick-r{position:sticky;right:0;z-index:1;background:var(--card);box-shadow:-10px 0 10px -10px rgba(0,0,0,.35);white-space:nowrap}
+thead th.stick-r{z-index:3}
+th.stick-r{background:#F8FAFC}
+html[data-theme=dark] th.stick-r{background:var(--surface-2)}
 /* board PDF capture: desktop layout at a fixed width, whatever the screen */
 html.cap #boardDoc{width:1120px!important;max-width:none!important;background:#fff;padding:2px}
 html.cap #boardDoc .hero{padding:26px 28px 24px;border-radius:22px;box-shadow:none}
@@ -1321,7 +1326,7 @@ function unpackRoll(a, date, f) {
 S.data = { 1: {}, 2: {} };
 function ingestDoc(f, id, d) {
   if (!d || !Array.isArray(d.rolls)) return;
-  (S.data[f] ||= {})[id] = { date: id, rolls: d.rolls.map(a => unpackRoll(a, id, f)), production: d.production || {}, prodDate: d.prodDate || null, source: d.source || '', savedAt: d.savedAt || '', savedBy: d.savedBy || null };
+  (S.data[f] ||= {})[id] = { date: id, rolls: d.rolls.map(a => unpackRoll(a, id, f)), production: d.production || {}, prodDate: d.prodDate || null, source: d.source || '', savedAt: d.savedAt || '', savedBy: d.savedBy || null, wasteKg: d.wasteKg != null && d.wasteKg !== '' ? +d.wasteKg : null };
 }
 const MACS = () => FACTORIES[S.factory].machines;
 const HAS_TP = () => S.factory !== 2;                       // only Factory 1 reports have a TP column
@@ -1382,12 +1387,13 @@ async function loadAll() {
   try {
     const out = [];
     for (let from = 0; ; from += 500) {
-      const { data, error } = await SB.from('quality_days').select('factory,date,prod_date,rolls,production,source,saved_at,saved_by').order('date').range(from, from + 499);
+      let { data, error } = await SB.from('quality_days').select('factory,date,prod_date,rolls,production,source,saved_at,saved_by' + (S.noWasteCol ? '' : ',wastage_kg')).order('date').range(from, from + 499);
+      if (error && !S.noWasteCol && /wastage_kg/.test(error.message || '')) { S.noWasteCol = true; from -= 500; continue; }
       if (error) throw sbErr(error);
       out.push(...data); if (data.length < 500) break;
     }
     for (const f in S.data) for (const k in S.data[f]) delete S.data[f][k];
-    for (const r of out) ingestDoc(r.factory, r.date, { rolls: r.rolls, production: r.production, prodDate: r.prod_date, source: r.source, savedAt: r.saved_at, savedBy: r.saved_by });
+    for (const r of out) ingestDoc(r.factory, r.date, { rolls: r.rolls, production: r.production, prodDate: r.prod_date, source: r.source, savedAt: r.saved_at, savedBy: r.saved_by, wasteKg: r.wastage_kg });
     S.days = S.data[S.factory]; S.loadedAt = Date.now();
     if (isAdmin && !S.names) { const { data: ps } = await SB.from('profiles').select('id,name,email'); S.names = {}; (ps || []).forEach(p => S.names[p.id] = p.name || p.email); }
     await loadEff(); await loadDesigns();
@@ -1407,18 +1413,22 @@ function showLogin() {
 function setStatus(t, cls) { const e = $('#status'); e.textContent = t; e.className = 'chip ' + (cls || ''); }
 function setConn(kind, msg) { const c = $('#conn'); if (!kind) { c.classList.add('hidden'); setStatus(demoMode ? 'Local test mode' : 'Live', demoMode ? 'warn' : 'ok'); return; } c.classList.remove('hidden'); c.className = 'banner ' + kind; c.textContent = msg; setStatus(kind === 'err' ? 'Error' : demoMode ? 'Local test mode' : 'Check', 'warn'); }
 function demoSave(mut) { try { const raw = JSON.parse(localStorage.getItem('gk-qt-demo') || '{}'); mut(raw); localStorage.setItem('gk-qt-demo', JSON.stringify(raw)); } catch (e) {} }
-async function saveDay(date, rolls, production, source) {
+async function saveDay(date, rolls, production, source, wasteKg = null) {
   const f = S.factory, prev = S.days[date];
-  const body = { date, factory: f, rolls: rolls.map(packRoll), production, prodDate: prev ? prev.prodDate : null, source, savedAt: new Date().toISOString(), savedBy: SESSION ? SESSION.user.id : null };
+  const body = { date, factory: f, rolls: rolls.map(packRoll), production, prodDate: prev ? prev.prodDate : null, source, savedAt: new Date().toISOString(), savedBy: SESSION ? SESSION.user.id : null, wasteKg };
   if (demoMode) { ingestDoc(f, date, body); demoSave(raw => raw[DKEY(f, date)] = body); afterLoad(); return; }
-  const { error } = await SB.from('quality_days').upsert({ factory: f, date, rolls: body.rolls, production, source, saved_at: body.savedAt, saved_by: SESSION.user.id });
+  const row = { factory: f, date, rolls: body.rolls, production, source, saved_at: body.savedAt, saved_by: SESSION.user.id };
+  if (!S.noWasteCol) row.wastage_kg = wasteKg;
+  const { error } = await SB.from('quality_days').upsert(row);
   if (error) throw sbErr(error);
+  if (S.noWasteCol && wasteKg != null) toast('Saved — but wastage kg was not stored: run quality_wastage.sql in Supabase once.');
   ingestDoc(f, date, body);
 }
-async function saveProduction(date, production, prodDate) {
+async function saveProduction(date, production, prodDate, wasteKg) {
   const f = S.factory, d = S.days[date]; if (!d) return;
-  if (demoMode) { d.production = production; d.prodDate = prodDate || d.prodDate; demoSave(raw => { if (raw[DKEY(f, date)]) { raw[DKEY(f, date)].production = production; raw[DKEY(f, date)].prodDate = d.prodDate; } }); afterLoad(); return; }
+  if (demoMode) { d.production = production; d.prodDate = prodDate || d.prodDate; if (wasteKg !== undefined) d.wasteKg = wasteKg; demoSave(raw => { if (raw[DKEY(f, date)]) { raw[DKEY(f, date)].production = production; raw[DKEY(f, date)].prodDate = d.prodDate; if (wasteKg !== undefined) raw[DKEY(f, date)].wasteKg = wasteKg; } }); afterLoad(); return; }
   const upd = { production, saved_at: new Date().toISOString(), saved_by: SESSION.user.id }; if (prodDate) upd.prod_date = prodDate;
+  if (wasteKg !== undefined && !S.noWasteCol) { upd.wastage_kg = wasteKg; d.wasteKg = wasteKg; }
   const { data, error } = await SB.from('quality_days').update(upd).eq('factory', f).eq('date', date).select('date');
   if (error) throw sbErr(error);
   if (!data || !data.length) throw sbErr({ code: '42501', message: 'No permission to change ' + FNAME() });
@@ -1652,9 +1662,62 @@ function renderTrends() {
     <div class="sub" style="margin:-4px 0 10px">Machine colour: <b style="color:#15803d">Good</b> = no second-quality taka and ${MSTAT.greenMinPct}%+ good · <b style="color:#991B1B">Problem</b> = ${MSTAT.redMinPct}%+ second quality · <b style="color:#C2410C">Watch</b> = in between. Small boxes = each day.</div>
     <div class="wall">${MACS().map(m => mcard(m, MS[m], MS[m] ? dayChips(m) : '', `openMachine(${m},'trend')`, hasP ? (PB[m] || 0) : null, macDesigns(ds.flatMap(x => S.days[x].rolls), m))).join('')}</div></div>
   ${trendDayCard(per)}
+  <div id="wasteCard">${wasteCard()}</div>
   <div class="toggle"><button class="btn" onclick="S.showTDetail=!S.showTDetail;render()">${S.showTDetail ? 'Hide detailed numbers ▴' : 'Show detailed numbers ▾'}</button></div>
   <div id="trendDetail"></div>`;
   if (S.showTDetail) renderTrendsDetail($('#trendDetail'), ds);
+  wasteDraw();
+}
+
+// ---------- wastage / cut piece (kg) ----------
+S.wasteRange = 30;
+function wasteData() {
+  const ds = checkedDates().slice(-S.wasteRange);
+  return ds.map(x => { const d = S.days[x], t = dayTotals(d.rolls); return { x, kg: d.wasteKg, takas: t.takas, mtr: t.mtr, cutM: t.cutM || 0 }; });
+}
+function wasteCard() {
+  const all = wasteData(), W = all.filter(r => r.kg != null);
+  const seg = `<div class="seg">${[7, 14, 30, 60, 90].map(v => `<button class="${S.wasteRange === v ? 'on' : ''}" onclick="S.wasteRange=${v};$('#wasteCard').innerHTML=wasteCard();wasteDraw()">${v} days</button>`).join('')}</div>`;
+  const head = `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:6px"><div><h2 style="margin:0 0 4px">Wastage / cut piece (kg)</h2><div class="sub">Weight of cut pieces from checking, against how many takas were checked</div></div>${seg}</div>`;
+  if (!W.length) return `<div class="card" style="margin-bottom:14px">${head}<div class="muted" style="padding:14px 0">No wastage entered yet for these days. It is read from the checking report (or typed on the upload screen) from now on${S.noWasteCol && !demoMode ? ' — first run <b>quality_wastage.sql</b> in Supabase' : ''}.</div></div>`;
+  const kg = W.reduce((a, r) => a + r.kg, 0), tk = W.reduce((a, r) => a + r.takas, 0), mt = W.reduce((a, r) => a + r.mtr, 0);
+  const per100 = tk ? kg / tk * 100 : null, per1000m = mt ? kg / mt * 1000 : null;
+  // link with volume and with taarcut
+  let link = '';
+  if (W.length >= 5) {
+    const rT = pearson(W.map(r => r.takas), W.map(r => r.kg)), rC = pearson(W.map(r => r.cutM), W.map(r => r.kg));
+    const n = W.length, mx = tk / n, my = kg / n, sxx = W.reduce((a, r) => a + (r.takas - mx) ** 2, 0), b = sxx ? W.reduce((a, r) => a + (r.takas - mx) * (r.kg - my), 0) / sxx : null;
+    const word = r => r == null ? '–' : Math.abs(r) >= 0.7 ? 'strong' : Math.abs(r) >= 0.4 ? 'moderate' : 'weak';
+    const story = rT != null && rT >= 0.6 ? `Wastage mostly moves with <b>how much is checked</b> — watch <b>kg per 100 takas</b>, not the raw kg.`
+      : rC != null && rC >= 0.5 ? `Wastage follows <b>taarcut</b> more than volume — cut pieces are coming from yarn breaks / taar cuts on the machines.`
+      : `Wastage is <b>not explained by volume</b> — days with high kg per 100 takas point to handling or cutting practice at checking.`;
+    link = `<div class="grid two" style="margin-top:12px;gap:12px">
+      <div class="banner" style="margin:0"><b>Link with takas checked:</b> ${word(rT)} (r = ${rT == null ? '–' : rT.toFixed(2)})${b != null && rT != null && rT > 0.3 ? ` · about <b>${fmt(b, 2)} kg</b> for each extra taka checked` : ''}<br><b>Link with taarcut metres:</b> ${word(rC)} (r = ${rC == null ? '–' : rC.toFixed(2)})</div>
+      <div class="banner" style="margin:0">${story}</div></div>`;
+  } else link = `<div class="sub" style="margin-top:10px">The link with takas checked is worked out once 5 days have wastage entered (${W.length} so far).</div>`;
+  const hi = W.filter(r => r.takas).sort((a, b) => b.kg / b.takas - a.kg / a.takas)[0];
+  return `<div class="card" style="margin-bottom:14px">${head}
+    <div class="effk" style="margin:8px 0 12px">
+      <div class="t"><div class="n">${fmt(kg, 1)}<small>kg</small></div><div class="w">Total · ${W.length} day${W.length > 1 ? 's' : ''}</div></div>
+      <div class="t"><div class="n">${fmt(kg / W.length, 1)}<small>kg</small></div><div class="w">Average per day</div></div>
+      <div class="t"><div class="n">${per100 == null ? '–' : fmt(per100, 2)}<small>kg</small></div><div class="w">Per 100 takas checked</div></div>
+      <div class="t"><div class="n">${per1000m == null ? '–' : fmt(per1000m, 2)}<small>kg</small></div><div class="w">Per 1,000 m checked</div></div></div>
+    <div class="sub" style="margin-bottom:4px">Kg per day</div><div id="wasteKg"></div>
+    <div class="sub" style="margin:10px 0 4px">Kg per 100 takas checked${per100 != null ? ` · dashed line = period average ${fmt(per100, 2)}` : ''}</div><div id="wasteRate"></div>
+    ${hi ? `<div class="sub" style="margin-top:6px">Highest rate: <b>${fmtDate(hi.x)}</b> — ${fmt(hi.kg, 1)} kg on ${hi.takas} takas (${fmt(hi.kg / hi.takas * 100, 2)} kg per 100).</div>` : ''}
+    ${link}
+    ${W.length < all.length ? `<div class="sub" style="margin-top:8px">${all.length - W.length} of the ${all.length} checking days in this range have no wastage entered.</div>` : ''}</div>`;
+}
+function wasteDraw() {
+  const h1 = $('#wasteKg'), h2 = $('#wasteRate'); if (!h1 || !h2) return;
+  const W = wasteData().filter(r => r.kg != null); if (!W.length) return;
+  const lab = x => fmtDate(x).replace(/^\w+, /, '').replace(/, \d{4}$/, '');
+  const tip = r => `${fmtDate(r.x)}: ${fmt(r.kg, 1)} kg · ${r.takas} takas checked · ${fmt(r.mtr)} m${r.cutM ? ` · taarcut ${fmt(r.cutM)} m` : ''}`;
+  const every = Math.ceil(W.length / 12);
+  barChart(h1, W.map((r, i) => ({ v: r.kg, label: i % every === 0 ? lab(r.x) : '', tip: tip(r), color: '#8E1B2E' })));
+  const rates = W.filter(r => r.takas).map(r => ({ v: +(r.kg / r.takas * 100).toFixed(2), label: lab(r.x), tip: tip(r) + ` · ${fmt(r.kg / r.takas * 100, 2)} kg per 100 takas` }));
+  const tk = W.reduce((a, r) => a + r.takas, 0), avg = tk ? +(W.reduce((a, r) => a + r.kg, 0) / tk * 100).toFixed(2) : null;
+  lineChart(h2, rates, { h: 190, color: '#B45309', refs: avg != null ? [avg] : [], refColor: () => 'var(--mut)' });
 }
 // whole-factory day rows: quality gradation (checking day) next to knitting efficiency of the day that fabric was knitted
 function trendDayCard(per) {
@@ -1966,12 +2029,23 @@ async function readPdfItems(file) {
   }
   return items;
 }
+// "WASTAGE 12.5 KG", "CUT PIECE :- 8 KGS", "KATRAN 4.2 kg" … anywhere in the checking report → kg (null if not found)
+function findWastage(items) {
+  const lines = {};
+  for (const t of items) { const s = (t.str || '').trim(); if (!s) continue; const k = t.page + ':' + Math.round(t.y / 3); (lines[k] ||= []).push(t); }
+  const texts = Object.values(lines).map(L => L.sort((a, b) => a.x0 - b.x0).map(t => t.str.trim()).join(' '));
+  const RX = /(WASTAGE|WASTE|CUT\s*-?\s*PIECES?|CUTPIECES?|KATRAN|CHINDI|RAGS?)\b[^0-9]{0,25}(\d+(?:\.\d+)?)\s*(KGS?|KILO)?/i;
+  let total = null;
+  for (const t of texts) { const m = t.match(RX); if (m) { const v = +m[2]; if (v > 0 && v < 5000) total = (total || 0) + v; } }
+  return total == null ? null : Math.round(total * 100) / 100;
+}
 async function readPdf(file) {
   const items = await readPdfItems(file);
   // Factory 2 style (Google Sheets: DATE MAC TAKA FAULT SILAI STOP TOTAL METER cut REMARK CHECKER) vs Factory 1 style (Excel print)
   const isHeaderStyle = items.some(t => /^(CHECKER|METER)$/i.test(t.str.trim()));
   const res = isHeaderStyle ? parseHeaderPdfItems(items) : parsePdfItems(items);
   res.format = isHeaderStyle ? 'header' : 'f1';
+  res.wasteKg = findWastage(items);
   return res;
 }
 async function readSheet(file) {
@@ -1994,7 +2068,8 @@ async function handleFile(file) {
     S.pendingFormat = res.format || null;
     const dates = Object.keys(byDate).sort();
     const prodFor = {}; for (const d of dates) prodFor[d] = { ...(S.days[d]?.production || {}) };
-    S.pending = { status: 'preview', name: file.name, byDate, dates, warnings: res.warnings, prodFor, active: dates[dates.length - 1] };
+    const wasteFor = {}; for (const d of dates) wasteFor[d] = res.wasteKg != null && dates.length === 1 ? res.wasteKg : (S.days[d] && S.days[d].wasteKg != null ? S.days[d].wasteKg : null);
+    S.pending = { status: 'preview', name: file.name, byDate, dates, warnings: res.warnings, prodFor, wasteFor, wasteFound: res.wasteKg, active: dates[dates.length - 1] };
   } catch (e) { S.pending = { status: 'error', name: file.name, msg: e.message || String(e) }; }
   renderUpload();
 }
@@ -2030,6 +2105,10 @@ function renderUpload() {
       <div class="card kpi"><div class="l">Total faults</div><div class="v">${fmt(tot.faults)}</div><div class="d">${fmt(tot.f100, 2)} per 100 m</div></div>
       <div class="card kpi"><div class="l">Second-quality takas</div><div class="v">${fmt(tot.red)}</div><div class="d">${tot.green} green · ${tot.orange} orange</div>${zoneBar(tot)}</div>
       <div class="card kpi"><div class="l">Taarcut</div><div class="v">${fmt(tot.cutM)}<small>m</small></div><div class="d">${tot.cuts} cuts</div></div></div>` : ''}
+    <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center;gap:12px">
+      <div><h2 style="margin:0 0 4px">Wastage / cut piece</h2><div class="sub">${P.wasteFound != null && P.dates.length === 1 ? `Found in the report: <b>${fmt(P.wasteFound, 2)} kg</b> — correct it if needed.` : 'Not found in the file — type the kg from the report (leave empty if not known).'}</div></div>
+      <label class="row" style="gap:8px;font-weight:600"><input type="number" min="0" step="0.1" style="width:120px" value="${(P.wasteFor || {})[d] ?? ''}" oninput="(S.pending.wasteFor ||= {})[S.pending.active]=this.value.trim()===''?null:Math.max(0,+this.value)"> kg</label></div>
+      ${S.noWasteCol && !demoMode ? '<div class="banner warn" style="margin:10px 0 0">To store wastage, run <b>quality_wastage.sql</b> once in Supabase.</div>' : ''}</div>
     <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Production (takas) per machine</h2><span class="sub">“chk” = takas checked in this report</span></div>
       <div class="prodgrid">${MACS().map(m => `<label>M${m} <span class="ck">chk ${ms[m] ? ms[m].takas : 0}</span><input type="number" min="0" step="1" data-m="${m}" value="${P.prodFor[d][m] ?? ''}" oninput="setProd(${m},this.value)"></label>`).join('')}</div>
@@ -2058,7 +2137,7 @@ function applyPaste() {
   if (!Object.keys(out).length) { toast('Nothing recognised in the paste'); return; }
   Object.assign(P.prodFor[P.active], out); renderUpload(); toast(`Filled ${Object.keys(out).length} machines`);
 }
-function editProd(date) { S.pending = { status: 'prod', name: '', byDate: { [date]: S.days[date].rolls }, dates: [date], warnings: [], prodFor: { [date]: { ...(S.days[date].production || {}) } }, active: date }; renderUpload(); }
+function editProd(date) { S.pending = { status: 'prod', name: '', byDate: { [date]: S.days[date].rolls }, dates: [date], warnings: [], prodFor: { [date]: { ...(S.days[date].production || {}) } }, wasteFor: { [date]: S.days[date].wasteKg ?? null }, active: date }; renderUpload(); }
 async function commitPending() {
   const P = S.pending; const b = $('#saveBtn'); b.disabled = true; b.textContent = 'Checking…';
   const saved = [];
@@ -2080,8 +2159,8 @@ async function commitPending() {
       }
     }
     b.textContent = 'Saving…';
-    if (P.status === 'prod') await saveProduction(P.active, P.prodFor[P.active]);
-    else for (const d of P.dates) { await saveDay(d, P.byDate[d], P.prodFor[d] || {}, P.name); saved.push(d); }
+    if (P.status === 'prod') await saveProduction(P.active, P.prodFor[P.active], undefined, (P.wasteFor || {})[P.active] ?? null);
+    else for (const d of P.dates) { await saveDay(d, P.byDate[d], P.prodFor[d] || {}, P.name, (P.wasteFor || {})[d] ?? null); saved.push(d); }
     const go = P.active; S.pending = null; S.prefillDate = null; S.selDate = go; S.selMac = null;
     toast('Saved'); location.hash = 'daily'; render();
   } catch (e) {
@@ -2739,16 +2818,17 @@ async function setAccess(uid, f, box) {
 }
 
 // ===================== HISTORY =====================
+const wasteCell = d => d.wasteKg != null ? `${fmt(d.wasteKg, 1)} kg` : '<span class="muted">–</span>';
 function renderHistory() {
   const el = $('#v-history'); const ds = sortedDates().slice().reverse();
   const actions = x => `${canW() ? `<button class="btn sm" onclick="S.prodDate='${x}';S.prodPending=null;location.hash='production'">Production</button> ` : ''}${isAdmin && !demoMode ? `<button class="btn sm" onclick="showVersions('${x}')">Versions</button> ` : ''}${isAdmin || demoMode ? `<button class="btn sm danger" onclick="askDelete('${x}')">Delete</button>` : ''}`;
-  const savedCell = d => `<td class="muted" style="font-size:12px;white-space:normal;min-width:150px">${esc(d.source || '')}${whenWho(d) ? `<div>${whenWho(d)}</div>` : ''}</td>`;
+  const savedCell = d => `<td class="muted" style="font-size:12px;white-space:normal;min-width:130px;max-width:220px;overflow-wrap:anywhere">${esc(d.source || '')}${whenWho(d) ? `<div>${whenWho(d)}</div>` : ''}</td>`;
   el.innerHTML = `<div class="pagehead"><div><div class="sub">${FNAME()}</div><h1>Saved days</h1></div><div class="row">${isAdmin && !demoMode ? '<button class="btn" onclick="showDeleted()">Restore a deleted day</button>' : ''}${demoMode ? '' : '<button class="btn" onclick="loadAll()">Refresh</button>'}</div></div>
   ${isAdmin && !demoMode ? '<div class="sub" style="margin:-4px 0 10px">Every replaced or deleted day is kept. Use <b>Versions</b> to see or restore an earlier upload.</div>' : ''}
-  ${!ds.length ? `<div class="card empty"><b>Nothing saved yet</b></div>` : `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="n">Takas checked</th><th class="n">Produced</th><th class="n">Metres</th><th class="n">F / 100 m</th><th class="n">Second takas</th><th>File / saved</th><th></th></tr></thead><tbody>
+  ${!ds.length ? `<div class="card empty"><b>Nothing saved yet</b></div>` : `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="n">Takas checked</th><th class="n">Produced</th><th class="n">Metres</th><th class="n">F / 100 m</th><th class="n">Second takas</th><th class="n">Wastage</th><th>File / saved</th><th class="stick-r"></th></tr></thead><tbody>
   ${ds.map(x => { const d = S.days[x], t = dayTotals(d.rolls); const p = sumProd(d.production || {}); const hp = Object.keys(d.production || {}).length;
-    if (!d.rolls.length) return `<tr><td><a href="#daily" onclick="S.selDate='${x}';S.selMac=null">${fmtDate(x)}</a></td><td class="n"><span class="pill warning">not uploaded</span></td><td class="n">${fmt(p)}</td><td class="n">–</td><td class="n">–</td><td class="n">–</td>${savedCell(d)}<td class="n">${actions(x)}</td></tr>`;
-    return `<tr><td><a href="#daily" onclick="S.selDate='${x}';S.selMac=null">${fmtDate(x)}</a></td><td class="n">${t.takas}</td><td class="n">${hp ? fmt(p) : '<span class="pill warning">missing</span>'}</td><td class="n">${fmt(t.mtr)}</td><td class="n">${zPill(t.f100)}</td><td class="n">${t.red} <span class="muted">(${fmt(t.redPct, 1)}%)</span></td>${savedCell(d)}<td class="n">${actions(x)}</td></tr>`; }).join('')}
+    if (!d.rolls.length) return `<tr><td><a href="#daily" onclick="S.selDate='${x}';S.selMac=null">${fmtDate(x)}</a></td><td class="n"><span class="pill warning">not uploaded</span></td><td class="n">${fmt(p)}</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">${wasteCell(d)}</td>${savedCell(d)}<td class="n stick-r">${actions(x)}</td></tr>`;
+    return `<tr><td><a href="#daily" onclick="S.selDate='${x}';S.selMac=null">${fmtDate(x)}</a></td><td class="n">${t.takas}</td><td class="n">${hp ? fmt(p) : '<span class="pill warning">missing</span>'}</td><td class="n">${fmt(t.mtr)}</td><td class="n">${zPill(t.f100)}</td><td class="n">${t.red} <span class="muted">(${fmt(t.redPct, 1)}%)</span></td><td class="n">${wasteCell(d)}</td>${savedCell(d)}<td class="n stick-r">${actions(x)}</td></tr>`; }).join('')}
   </tbody></table></div></div>`}`;
 }
 // ----- earlier versions (admin) -----
@@ -2783,7 +2863,7 @@ async function restoreVersion(id) {
   const cur = S.days[v.date];
   const ok = await confirmBox({ title: `Restore ${fmtDate(v.date)}?`, html: `This puts back the version with <b>${(v.rolls || []).length} takas</b> and <b>${sumProd(v.production || {})}</b> produced${v.source ? ' (file <i>' + esc(v.source) + '</i>)' : ''}.${cur ? ` The version on screen now (${cur.rolls.length} takas) will be kept under Versions, so this can be undone.` : ''}`, ok: 'Restore' });
   if (!ok) return;
-  const { error } = await SB.from('quality_days').upsert({ factory: S.factory, date: v.date, prod_date: v.prod_date, rolls: v.rolls || [], production: v.production || {}, source: v.source, saved_at: new Date().toISOString(), saved_by: SESSION.user.id });
+  const { error } = await SB.from('quality_days').upsert({ factory: S.factory, date: v.date, prod_date: v.prod_date, rolls: v.rolls || [], production: v.production || {}, source: v.source, saved_at: new Date().toISOString(), saved_by: SESSION.user.id, ...(!S.noWasteCol && 'wastage_kg' in v ? { wastage_kg: v.wastage_kg } : {}) });
   if (error) { toast('Restore failed: ' + error.message); return; }
   document.querySelectorAll('.modal-bg.pop').forEach(x => x.remove());
   toast(`${fmtDate(v.date)} restored`); await loadAll();
@@ -3240,8 +3320,8 @@ function renderEffUpload() {
   }
   const list = effDates().slice().reverse().slice(0, 40);
   el.innerHTML = `${!P ? `<div class="pagehead"><div><div class="sub">${FNAME()}</div><h1>Upload efficiency report</h1></div></div>` : ''}${body}
-  ${!P && list.length ? `<div class="card" style="margin-top:14px"><h2>Uploaded efficiency reports</h2><div class="tbl-wrap" style="max-height:360px"><table><thead><tr><th>Date</th><th class="n">Machines</th><th class="n">Efficiency</th><th class="n">Metres</th><th>File</th><th></th></tr></thead><tbody>
-    ${list.map(d => { const t = effTot(effDayRows(d)), x = S.eff[d]; return `<tr><td><b>${fmtDate(d)}</b></td><td class="n">${t.machines}</td><td class="n"><b style="color:${effCol(t.eff)}">${fmt(t.eff, 2)}%</b></td><td class="n">${fmt(t.mtr)}</td><td class="muted">${esc(x.source)}${whenWho(x) ? ' · ' + whenWho(x) : ''}</td><td>${isAdmin || demoMode ? `<button class="btn sm danger" onclick="askDeleteEff('${d}')">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
+  ${!P && list.length ? `<div class="card" style="margin-top:14px"><h2>Uploaded efficiency reports</h2><div class="tbl-wrap" style="max-height:360px"><table><thead><tr><th>Date</th><th class="n">Machines</th><th class="n">Efficiency</th><th class="n">Metres</th><th>File</th><th class="stick-r"></th></tr></thead><tbody>
+    ${list.map(d => { const t = effTot(effDayRows(d)), x = S.eff[d]; return `<tr><td><b>${fmtDate(d)}</b></td><td class="n">${t.machines}</td><td class="n"><b style="color:${effCol(t.eff)}">${fmt(t.eff, 2)}%</b></td><td class="n">${fmt(t.mtr)}</td><td class="muted">${esc(x.source)}${whenWho(x) ? ' · ' + whenWho(x) : ''}</td><td class="stick-r">${isAdmin || demoMode ? `<button class="btn sm danger" onclick="askDeleteEff('${d}')">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
   const f = $('#efile'), dr = $('#edrop');
   if (f) f.onchange = () => f.files.length > 1 ? handleEffBulk(f.files) : f.files[0] && handleEffFile(f.files[0]);
   if (dr) { dr.ondragover = e => { e.preventDefault(); dr.classList.add('over'); }; dr.ondragleave = () => dr.classList.remove('over'); dr.ondrop = e => { e.preventDefault(); dr.classList.remove('over'); const fs = e.dataTransfer.files; if (fs.length > 1) handleEffBulk(fs); else if (fs[0]) handleEffFile(fs[0]); }; }
