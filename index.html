@@ -1012,7 +1012,19 @@ const numOrNull = s => { const v = parseFloat(String(s).replace(/,/g, '')); retu
 // Factory 2 layout: "MACHINE EFFICIENCY REPORT ~ GKPL" — machine blocks labelled "MC6" on the left, columns
 // OPERATOR · SPEED · QUALITY · CORSE · YARN · DAY SHIFT A · NIGHT SHIFT B · MC · LESS · RUNN · EFF · AVG · METER · WEIGHT. Page 2 has no header row.
 function isGkplEff(items) { return items.some(t => /MACHINE EFFICIENCY REPORT/i.test(t.str || '')) || (items.some(t => /^CORSE$/i.test((t.str || '').trim())) && items.some(t => /^DAY SHIFT A$/i.test((t.str || '').trim()))); }
+// "SHIFTA RADHESHYAM" can come out of the PDF as one piece when the operator name is long — split it back into label + operator
+function splitShiftItems(items) {
+  const out = [];
+  for (const t of items) {
+    const str = (t.str || '').trim(), m = str.match(/^(SHIFT\s*[AB])\s+(\S.*)$/i);
+    if (!m) { out.push(t); continue; }
+    const w = (t.x1 - t.x0) / str.length, cut = t.x0 + w * m[1].length;
+    out.push({ ...t, str: m[1], x1: cut }, { ...t, str: m[2], x0: cut + w * (str.length - m[1].length - m[2].length) });
+  }
+  return out;
+}
 function parseEffGkplItems(items) {
+  items = splitShiftItems(items);
   const byPage = {}; for (const t of items) if (t.str && t.str.trim()) (byPage[t.page] ||= []).push({ ...t, str: t.str.trim().replace(/\s+/g, ' '), cx: (t.x0 + t.x1) / 2 });
   const machines = [], warnings = [], fixes = []; let date = null, cols = null, tot = null, hdr = null;
   const mid = (a, b) => (a + b) / 2;
@@ -1078,11 +1090,12 @@ function parseEffGkplItems(items) {
   const seen = new Set(), uniq = [];
   for (const m of machines) { if (seen.has(m.m)) { warnings.push(`M${m.m} appears twice — kept the first.`); continue; } seen.add(m.m); uniq.push(m); }
   uniq.sort((a, b) => a.m - b.m);
-  return { date, machines: uniq, pages: Object.keys(byPage).map(Number), warnings, fixes, totals: tot, format: 'gkpl' };
+  return { date, machines: uniq, pages: Object.keys(byPage).map((n, i) => i === 0 && tot ? { page: +n, mtr: tot.mtr, kg: tot.kg } : { page: +n }), warnings, fixes, totals: tot, format: 'gkpl' };
 }
 function parseEffPdfItems(items, opt = {}) {
   const fixes = [];
   if (!opt.ocr && isGkplEff(items)) return parseEffGkplItems(items);
+  items = splitShiftItems(items);
   const byPage = {}; for (const t of items) if (t.str && t.str.trim()) (byPage[t.page] ||= []).push({ ...t, str: t.str.trim().replace(/\s+/g, ' '), cx: (t.x0 + t.x1) / 2 });
   const machines = [], pages = [], warnings = []; let date = null;
   for (const pg of Object.keys(byPage).sort((a, b) => a - b)) {
@@ -3090,6 +3103,100 @@ async function readEffImage(file, onStep) {
     return r;
   } finally { await worker.terminate(); URL.revokeObjectURL(url); }
 }
+// read one efficiency file (PDF or picture) → parse result, or throw
+async function parseEffFile(file, onStep) {
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', isImg = /^image\//.test(file.type) || /\.(jpe?g|png|webp|heic)$/i.test(file.name);
+  if (!isPdf && !isImg) throw new Error('Not a PDF or picture.');
+  const res = isPdf ? parseEffPdfItems(await readPdfItems(file)) : await readEffImage(file, onStep || (() => {}));
+  res.photo = !isPdf;
+  if (!res.machines.length) throw new Error(isPdf ? 'No machines found — is this the daily efficiency report?' : 'Could not read machine rows from this picture.');
+  return res;
+}
+// ---- bulk: several days at once ----
+async function handleEffBulk(files) {
+  files = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  S.effPending = { status: 'reading', name: `${files.length} files`, step: '' }; renderEffUpload();
+  const groups = {}, failed = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    S.effPending.step = ` File ${i + 1} of ${files.length}: ${f.name}`; renderEffUpload();
+    try {
+      const r = await parseEffFile(f, st => { S.effPending.step = ` File ${i + 1} of ${files.length}: ${f.name} — ${st}`; renderEffUpload(); });
+      const key = r.date || 'nodate:' + i;
+      const g = groups[key] ||= { key, date: r.date || '', files: [], machines: [], pages: [], warnings: [], photo: false, include: true };
+      const newMs = new Set(r.machines.map(x => x.m)), dup = g.machines.filter(x => newMs.has(x.m)).map(x => x.m);
+      if (dup.length) g.warnings.push(`${f.name} repeats M${dup.join(', M')} — the later file was used.`);
+      g.machines = g.machines.filter(x => !newMs.has(x.m)).concat(r.machines).sort((a, b) => a.m - b.m);
+      g.pages.push(...(r.pages || []).map(p => typeof p === 'object' ? { ...p, file: f.name } : { page: p, file: f.name }));
+      g.warnings.push(...r.warnings.map(w => files.length > 1 && g.files.length ? `${f.name}: ${w}` : w));
+      g.files.push(f.name); g.photo = g.photo || r.photo;
+    } catch (e) { failed.push({ name: f.name, msg: e.message || String(e) }); }
+  }
+  const days = Object.values(groups).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : 1);
+  for (const d of days) {
+    const ms = d.machines.map(x => x.m), other = ms.filter(m => OTHER_ONLY(S.factory).includes(m));
+    d.unknown = ms.filter(m => !MACS().includes(m));
+    d.wrongFactory = other.length > 0 && other.length >= d.unknown.length && d.unknown.length >= Math.max(1, ms.length / 4);
+    if (d.wrongFactory) d.include = false;
+  }
+  S.effPending = { status: 'bulk', days, failed };
+  renderEffUpload();
+}
+function effBulkBody(P) {
+  const days = P.days, sel = days.filter(d => d.include && d.date && !d.wrongFactory);
+  const dupDates = days.map(d => d.date).filter((x, i, a) => x && a.indexOf(x) !== i);
+  const row = (d, i) => {
+    const rows = d.machines.map(effMachineDay), t = effTot(rows), ex = d.date && S.eff[d.date];
+    const exMs = ex ? ex.machines.map(x => x.m) : [], overlap = exMs.filter(m => d.machines.some(x => x.m === m));
+    const state = d.wrongFactory ? `<span style="color:var(--bad)">Not ${FNAME()} machines</span>` : !d.date ? '<span style="color:var(--bad)">Pick the date</span>'
+      : ex ? (overlap.length ? `<span style="color:var(--warn)">Replaces saved day</span>` : 'Adds to saved day') : '<span style="color:var(--ok)">New</span>';
+    const checks = d.warnings.length || d.unknown.length || d.photo
+      ? `<details><summary style="cursor:pointer;color:var(--warn)">${d.warnings.length + (d.unknown.length ? 1 : 0)} check${d.warnings.length + (d.unknown.length ? 1 : 0) === 1 ? '' : 's'}${d.photo ? ' · picture' : ''}</summary><div class="sub" style="max-width:340px">${d.photo ? 'Read from a picture — compare with the report.<br>' : ''}${d.unknown.length ? `Not in the ${FNAME()} list: M${d.unknown.join(', M')}<br>` : ''}${d.warnings.slice(0, 8).map(esc).join('<br>')}</div></details>`
+      : '<span style="color:var(--ok)">✓ all match</span>';
+    return `<tr${d.include ? '' : ' style="opacity:.5"'}><td><input type="checkbox" ${d.include ? 'checked' : ''} ${d.wrongFactory ? 'disabled' : ''} onchange="S.effPending.days[${i}].include=this.checked;renderEffUpload()"></td>
+      <td><input type="date" value="${d.date}" style="padding:4px 6px" onchange="S.effPending.days[${i}].date=this.value;renderEffUpload()">${d.date ? `<div class="sub">${fmtDate(d.date)}</div>` : ''}</td>
+      <td class="sub" style="max-width:200px">${d.files.map(esc).join('<br>')}</td><td class="n">${t.running} / ${t.machines}</td>
+      <td class="n"><b style="color:${effCol(t.eff)}">${fmt(t.eff, 2)}%</b></td><td class="n">${fmt(t.mtr)}</td><td class="n">${fmt(t.kg, 1)}</td><td>${checks}</td><td>${state}</td></tr>`;
+  };
+  return `<div class="pagehead"><div><div class="sub">Bulk upload · ${FNAME()}</div><h1>${days.length} day${days.length === 1 ? '' : 's'} read</h1></div></div>
+    ${P.failed.length ? `<div class="banner err"><b>${P.failed.length} file${P.failed.length > 1 ? 's' : ''} could not be read:</b><br>${P.failed.map(f => `${esc(f.name)} — ${esc(f.msg)}`).join('<br>')}</div>` : ''}
+    ${dupDates.length ? `<div class="banner err">Two rows have the same date (${[...new Set(dupDates)].map(fmtDate).join(', ')}). Fix the date or untick one before saving.</div>` : ''}
+    <div class="banner">Files with the same date (page 1 and page 2) are joined into one day. Untick any day you don't want to save. Days marked <b>Replaces saved day</b> overwrite those machines.</div>
+    <div class="card" style="margin-bottom:14px"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th></th><th>Date</th><th>File</th><th class="n">Running</th><th class="n">Efficiency</th><th class="n">Metres</th><th class="n">Kg</th><th>Checks</th><th></th></tr></thead>
+    <tbody>${days.map(row).join('')}</tbody></table></div></div>
+    <div class="row">${sel.length && !dupDates.some(x => sel.some(d => d.date === x)) ? `<button class="btn primary" id="effBulkSave" onclick="commitEffBulk()">Save ${sel.length} day${sel.length === 1 ? '' : 's'}</button>` : ''}<button class="btn" onclick="S.effPending=null;renderEffUpload()">Cancel</button></div>`;
+}
+async function commitEffBulk() {
+  const P = S.effPending; if (!P || P.status !== 'bulk') return;
+  const sel = P.days.filter(d => d.include && d.date && !d.wrongFactory); if (!sel.length) return;
+  const btn = $('#effBulkSave'); if (btn) btn.disabled = true;
+  const probs = dateProblems(sel.map(d => d.date));
+  const repl = sel.filter(d => { const ex = S.eff[d.date]; return ex && ex.machines.some(x => d.machines.some(y => y.m === x.m)); });
+  if ((probs.length || repl.length) && !await confirmBox({ title: `Save ${sel.length} days?`, danger: repl.length > 0, ok: 'Yes, save all',
+    html: `${probs.length ? probs.join('<br>') + '<br><br>' : ''}${repl.length ? `These days are already saved and their machines will be <b>replaced</b>: ${repl.map(d => fmtDate(d.date)).join(', ')}.` : ''}` })) { if (btn) btn.disabled = false; return; }
+  let done = 0; const fails = [];
+  for (const d of sel) {
+    if (btn) btn.textContent = `Saving ${done + 1} of ${sel.length}…`;
+    try {
+      const old = await freshEff(d.date);
+      let machines = d.machines, pages = d.pages, name = d.files.join(' + ');
+      if (old && old.machines.length) {
+        const newMs = new Set(d.machines.map(x => x.m)), kept = old.machines.filter(x => !newMs.has(x.m));
+        machines = kept.concat(d.machines).sort((a, b) => a.m - b.m);
+        pages = ((old.totals && old.totals.pages) || []).filter(p => !d.files.includes(p.file)).concat(pages);
+        if (kept.length) name = [old.source, name].filter(Boolean).join(' + ');
+      }
+      const row = { factory: S.factory, date: d.date, machines, totals: { pages }, source: name, saved_at: new Date().toISOString(), saved_by: SESSION ? SESSION.user.id : null };
+      if (demoMode) { ingestEff(S.factory, d.date, row); }
+      else { const { error } = await SB.from('quality_eff').upsert(row); if (error) throw sbErr(error); ingestEff(S.factory, d.date, row); }
+      done++;
+    } catch (e) { fails.push(`${fmtDate(d.date)}: ${e.code === 'invalid_argument' ? `no upload rights for ${FNAME()}` : e.message}`); }
+  }
+  if (fails.length) { toast(`${done} saved, ${fails.length} failed`); await confirmBox({ title: 'Some days were not saved', html: fails.map(esc).join('<br>'), ok: 'OK' }); }
+  else toast(`${done} day${done === 1 ? '' : 's'} saved`);
+  const last = sel.map(d => d.date).sort().pop();
+  S.effPending = null; S.effV.date = last; S.effV.mode = 'day'; location.hash = 'eff'; render();
+}
 async function handleEffFile(file) {
   const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', isImg = /^image\//.test(file.type) || /\.(jpe?g|png|webp|heic)$/i.test(file.name);
   if (!isPdf && !isImg) { S.effPending = { status: 'error', msg: 'Please choose the efficiency report — a PDF, or a JPG / PNG picture of it.' }; renderEffUpload(); return; }
@@ -3108,9 +3215,10 @@ function renderEffUpload() {
   if (!canW()) { el.innerHTML = `<div class="card empty"><b>View-only access</b>Ask the admin to tick ${FNAME()} for you on the Access tab.</div>`; return; }
   if (S.effMissing) { el.innerHTML = setupBanner(); return; }
   const P = S.effPending; let body = '';
-  if (!P) body = `<label class="drop" id="edrop"><input type="file" accept=".pdf,image/*" hidden id="efile"><b>Drop the daily efficiency report here</b><div class="sub" style="margin-top:6px">PDF, or a JPG / PNG picture of the “KNITTING” sheet (OPERATOR · SPEED · LESS · RUNN MIN · EFF · METER · WEIGHT) · ${FNAME()}</div><div style="margin-top:14px"><span class="btn primary" style="display:inline-block">Choose file</span></div></label>
+  if (!P) body = `<label class="drop" id="edrop"><input type="file" accept=".pdf,image/*" multiple hidden id="efile"><b>Drop the daily efficiency report here</b><div class="sub" style="margin-top:4px"><b>Several days at once:</b> select or drop all the files together (e.g. the last 10 days).</div><div class="sub" style="margin-top:6px">PDF, or a JPG / PNG picture of the “KNITTING” sheet (OPERATOR · SPEED · LESS · RUNN MIN · EFF · METER · WEIGHT) · ${FNAME()}</div><div style="margin-top:14px"><span class="btn primary" style="display:inline-block">Choose file</span></div></label>
     <div class="banner" style="margin-top:14px">If the report comes as two separate files or pictures (page 1 and page 2), upload both — the second one is added to the same day. For pictures: the full page, straight and sharp; a screenshot of the PDF reads best.</div>`;
   else if (P.status === 'reading') body = `<div class="card empty"><b>Reading ${esc(P.name)}…</b>${esc(P.step || '')}</div>`;
+  else if (P.status === 'bulk') body = effBulkBody(P);
   else if (P.status === 'error') body = `<div class="banner err">${esc(P.msg)}</div><button class="btn" onclick="S.effPending=null;renderEffUpload()">Try another file</button>`;
   else {
     const rows = P.machines.map(effMachineDay), t = effTot(rows), ex = P.date && S.eff[P.date];
@@ -3135,8 +3243,8 @@ function renderEffUpload() {
   ${!P && list.length ? `<div class="card" style="margin-top:14px"><h2>Uploaded efficiency reports</h2><div class="tbl-wrap" style="max-height:360px"><table><thead><tr><th>Date</th><th class="n">Machines</th><th class="n">Efficiency</th><th class="n">Metres</th><th>File</th><th></th></tr></thead><tbody>
     ${list.map(d => { const t = effTot(effDayRows(d)), x = S.eff[d]; return `<tr><td><b>${fmtDate(d)}</b></td><td class="n">${t.machines}</td><td class="n"><b style="color:${effCol(t.eff)}">${fmt(t.eff, 2)}%</b></td><td class="n">${fmt(t.mtr)}</td><td class="muted">${esc(x.source)}${whenWho(x) ? ' · ' + whenWho(x) : ''}</td><td>${isAdmin || demoMode ? `<button class="btn sm danger" onclick="askDeleteEff('${d}')">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
   const f = $('#efile'), dr = $('#edrop');
-  if (f) f.onchange = () => f.files[0] && handleEffFile(f.files[0]);
-  if (dr) { dr.ondragover = e => { e.preventDefault(); dr.classList.add('over'); }; dr.ondragleave = () => dr.classList.remove('over'); dr.ondrop = e => { e.preventDefault(); dr.classList.remove('over'); const fl = e.dataTransfer.files[0]; if (fl) handleEffFile(fl); }; }
+  if (f) f.onchange = () => f.files.length > 1 ? handleEffBulk(f.files) : f.files[0] && handleEffFile(f.files[0]);
+  if (dr) { dr.ondragover = e => { e.preventDefault(); dr.classList.add('over'); }; dr.ondragleave = () => dr.classList.remove('over'); dr.ondrop = e => { e.preventDefault(); dr.classList.remove('over'); const fs = e.dataTransfer.files; if (fs.length > 1) handleEffBulk(fs); else if (fs[0]) handleEffFile(fs[0]); }; }
 }
 async function freshEff(date) {
   if (demoMode) return S.eff[date] || null;
